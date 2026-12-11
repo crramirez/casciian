@@ -18,3 +18,6 @@ The Edit menu distinguishes two paste commands:
 Terminals may ignore OSC 52 clipboard-read requests. Casciian does not wait,
 poll, show an error, or modify the current document unless a valid response
 arrives.
+
+On shutdown the terminal returns to its original bracketed paste state when
+that state could be queried; see [dec-private-modes.md](dec-private-modes.md).
