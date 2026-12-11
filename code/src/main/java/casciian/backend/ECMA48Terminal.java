@@ -628,6 +628,11 @@ public class ECMA48Terminal extends LogicalScreen
     private final DecPrivateModes decModes = new DecPrivateModes();
 
     /**
+     * Whether the DEC cleanup has run, guarded by outputLock.
+     */
+    private boolean decModesCleanedUp;
+
+    /**
      * Shutdown hook that restores the DEC private modes if the application
      * exits without calling closeTerminal().
      */
@@ -1669,18 +1674,11 @@ public class ECMA48Terminal extends LogicalScreen
             }
         }
 
-        // Disable mouse reporting and show cursor.  Defensive null check
-        // here in case closeTerminal() is called twice.
         synchronized (outputLock) {
             PrintWriter writer = output;
             if (writer != null) {
                 writer.write(kittyReset);
-                this.terminal.enableMouseReporting(false);
-                writer.printf("%s%s", cursor(true), defaultColor());
-                writer.write(END_SYNCHRONIZED_UPDATE);
-                // The fixed cleanup above has already run, so it cannot
-                // overwrite the restored values.
-                writer.write(decModes.takeRestoreSequence());
+                restoreDecModes();
                 writer.flush();
             }
         }
@@ -1968,14 +1966,17 @@ public class ECMA48Terminal extends LogicalScreen
     }
 
     /**
-     * Put the DEC private modes back to the state they had before Casciian
-     * changed them.  Only modes whose original state was captured are
-     * touched.  Safe to call more than once and from the shutdown hook.
+     * Run the fixed terminal cleanup and then restore captured DEC private
+     * modes.  Safe to call more than once and from the shutdown hook.
      */
     private void restoreDecModes() {
         synchronized (outputLock) {
             PrintWriter writer = output;
-            if (writer != null) {
+            if ((writer != null) && !decModesCleanedUp) {
+                decModesCleanedUp = true;
+                terminal.enableMouseReporting(false);
+                writer.printf("%s%s", cursor(true), defaultColor());
+                writer.write(END_SYNCHRONIZED_UPDATE);
                 writer.write(decModes.takeRestoreSequence());
                 writer.flush();
             }

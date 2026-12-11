@@ -259,14 +259,16 @@ class ECMA48TerminalDecModesTest {
     @DisplayName("The shutdown hook restores the modes, once, and shutdown does not undo them")
     void shutdownHookRestores() throws Exception {
         start();
-        reply(report(2004, 1) + report(1003, 2) + DA);
+        reply(report(2004, 1) + report(1003, 1) + report(1004, 1)
+            + report(1006, 1) + report(25, 2) + DA);
         Thread hook = hook("decModesShutdownHook");
         Thread pasteHook = hook("bracketedPasteShutdownHook");
         assertThat(hook).isNotNull();
 
         hook.run();
         String afterHook = written();
-        assertThat(afterHook).endsWith("\033[?1003l\033[?2004h");
+        assertThat(restored()).contains("\033[?1003h", "\033[?1004h",
+            "\033[?1006h", "\033[?25l", "\033[?2004h");
 
         // A late bracketed paste hook must not turn it off again.
         pasteHook.run();
@@ -274,7 +276,11 @@ class ECMA48TerminalDecModesTest {
         assertThat(written()).isEqualTo(afterHook);
 
         close();
-        assertThat(restored()).isEmpty();
+        assertThat(written().substring(afterHook.length()))
+            .doesNotContain("\033[?1003l", "\033[?1004l", "\033[?1006l",
+                "\033[?25h", "\033[?2004l");
+        assertThat(restored()).contains("\033[?1003h", "\033[?1004h",
+            "\033[?1006h", "\033[?25l", "\033[?2004h");
     }
 
     @Test
