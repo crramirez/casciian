@@ -622,6 +622,23 @@ public class ECMA48Terminal extends LogicalScreen
     private Thread bracketedPasteShutdownHook;
 
     /**
+     * The original state of the host terminal's DEC private modes, to be
+     * restored on exit.  Per terminal instance.
+     */
+    private final DecPrivateModes decModes = new DecPrivateModes();
+
+    /**
+     * Whether the DEC cleanup has run, guarded by outputLock.
+     */
+    private boolean decModesCleanedUp;
+
+    /**
+     * Shutdown hook that restores the DEC private modes if the application
+     * exits without calling closeTerminal().
+     */
+    private Thread decModesShutdownHook;
+
+    /**
      * If true, '?' was seen in terminal response.
      */
     private boolean decPrivateModeFlag = false;
@@ -1082,6 +1099,13 @@ public class ECMA48Terminal extends LogicalScreen
             // Request xterm report window/cell dimensions in pixels
             this.output.printf("%s", xtermReportPixelDimensions());
 
+            // Remember the host terminal's DEC private modes before any of
+            // them is changed, to put them back on exit.  The answers are
+            // matched by mode number; Device Attributes below closes the
+            // window in which a first answer is accepted.
+            this.output.printf("%s", decModes.queryAll());
+            registerDecModesShutdownHook();
+
             // Enable mouse reporting.  This also switches to the alternate
             // screen buffer (smcup), which is why the Kitty keyboard flags are
             // pushed only after this call, below: the protocol spec requires
@@ -1239,6 +1263,13 @@ public class ECMA48Terminal extends LogicalScreen
 
             // Request xterm report window/cell dimensions in pixels
             this.output.printf("%s", xtermReportPixelDimensions());
+
+        // Remember the host terminal's DEC private modes before any of
+        // them is changed, to put them back on exit.  The answers are
+        // matched by mode number; Device Attributes below closes the
+        // window in which a first answer is accepted.
+        this.output.printf("%s", decModes.queryAll());
+        registerDecModesShutdownHook();
 
         // Enable mouse reporting.  This also switches to the alternate
         // screen buffer (smcup), which is why the Kitty keyboard flags are
@@ -1643,18 +1674,15 @@ public class ECMA48Terminal extends LogicalScreen
             }
         }
 
-        // Disable mouse reporting and show cursor.  Defensive null check
-        // here in case closeTerminal() is called twice.
         synchronized (outputLock) {
             PrintWriter writer = output;
             if (writer != null) {
                 writer.write(kittyReset);
-                this.terminal.enableMouseReporting(false);
-                writer.printf("%s%s", cursor(true), defaultColor());
-                writer.write(END_SYNCHRONIZED_UPDATE);
+                restoreDecModes();
                 writer.flush();
             }
         }
+        removeDecModesShutdownHook();
 
         if (setRawMode) {
             sttyCooked();
@@ -1727,11 +1755,10 @@ public class ECMA48Terminal extends LogicalScreen
      * from the shutdown hook.
      */
     private void disableKittyKeyboard() {
-        if (!kittyKeyboardPushed.compareAndSet(true, false)) {
-            return;
-        }
-
         synchronized (outputLock) {
+            if (!kittyKeyboardPushed.compareAndSet(true, false)) {
+                return;
+            }
             PrintWriter out = output;
             if (out != null) {
                 out.printf("%s", KittyKeyboard.DISABLE);
@@ -1889,7 +1916,9 @@ public class ECMA48Terminal extends LogicalScreen
 
         synchronized (outputLock) {
             PrintWriter writer = output;
-            if (writer != null) {
+            // When the original state is known, restoreDecModes() puts it
+            // back instead of this fixed cleanup.
+            if ((writer != null) && !decModes.willRestore(2004)) {
                 writer.print(DISABLE_BRACKETED_PASTE);
                 writer.flush();
             }
@@ -1902,6 +1931,54 @@ public class ECMA48Terminal extends LogicalScreen
                 Runtime.getRuntime().removeShutdownHook(hook);
             } catch (IllegalStateException e) {
                 // The JVM is already shutting down.
+            }
+        }
+    }
+
+    /**
+     * Register a shutdown hook that restores the DEC private modes if the
+     * application dies before closeTerminal() runs.
+     */
+    private void registerDecModesShutdownHook() {
+        decModesShutdownHook = new Thread(this::restoreDecModes,
+            "casciian-dec-modes-restore");
+        try {
+            Runtime.getRuntime().addShutdownHook(decModesShutdownHook);
+        } catch (IllegalStateException e) {
+            decModesShutdownHook = null;
+        }
+    }
+
+    /**
+     * Remove the DEC private modes shutdown hook.
+     */
+    private void removeDecModesShutdownHook() {
+        Thread hook = decModesShutdownHook;
+        decModesShutdownHook = null;
+        if ((hook != null) && (hook != Thread.currentThread())) {
+            try {
+                Runtime.getRuntime().removeShutdownHook(hook);
+            } catch (IllegalStateException e) {
+                // The JVM is already shutting down.
+            }
+        }
+    }
+
+    /**
+     * Run the fixed terminal cleanup and then restore captured DEC private
+     * modes.  Safe to call more than once and from the shutdown hook.
+     */
+    private void restoreDecModes() {
+        synchronized (outputLock) {
+            PrintWriter writer = output;
+            if ((writer != null) && !decModesCleanedUp) {
+                decModesCleanedUp = true;
+                disableKittyKeyboard();
+                terminal.enableMouseReporting(false);
+                writer.printf("%s%s", cursor(true), defaultColor());
+                writer.write(END_SYNCHRONIZED_UPDATE);
+                writer.write(decModes.takeRestoreSequence());
+                writer.flush();
             }
         }
     }
@@ -4750,6 +4827,7 @@ public class ECMA48Terminal extends LogicalScreen
                                 break;
                             }
                             daResponseSeen = true;
+                            decModes.onDeviceAttributes();
 
                             // A kitty graphics reply would have arrived
                             // before DA.  Stop treating ESC _ as APC.
@@ -4970,6 +5048,13 @@ public class ECMA48Terminal extends LogicalScreen
                                 if (params.size() == 2) {
                                     String pd = params.getFirst();
                                     String ps = params.get(1);
+                                    try {
+                                        decModes.onReport(
+                                            Integer.parseInt(pd),
+                                            Integer.parseInt(ps));
+                                    } catch (NumberFormatException e) {
+                                        // Not a mode report we can use.
+                                    }
                                     if (pd.equals("1005")) {
                                         // UTF-8 mouse coordinates: set
                                         // (1) or permanently set (3) means

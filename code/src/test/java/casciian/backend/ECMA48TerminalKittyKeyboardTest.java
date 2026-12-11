@@ -18,6 +18,7 @@ package casciian.backend;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -121,6 +122,75 @@ class ECMA48TerminalKittyKeyboardTest {
             "the flags should be popped once");
         assertEquals(afterFirstClose, written(),
             "a second close should not emit the pop again");
+    }
+
+    @Test
+    @DisplayName("Both shutdown hook orders pop Kitty flags before leaving the alternate screen")
+    void shutdownHookOrders() throws Exception {
+        for (boolean kittyFirst : new boolean[] {true, false}) {
+            outputStream = new ByteArrayOutputStream();
+            terminal = createTerminal("");
+            Thread kitty = hook("kittyKeyboardShutdownHook");
+            Thread dec = hook("decModesShutdownHook");
+            int startupLength = written().length();
+
+            if (kittyFirst) {
+                kitty.run();
+                dec.run();
+            } else {
+                dec.run();
+                kitty.run();
+            }
+            terminal.closeTerminal();
+            terminal = null;
+            assertKittyPopBeforeScreenExit(written().substring(startupLength));
+        }
+    }
+
+    @Test
+    @DisplayName("Concurrent shutdown hooks pop Kitty flags before leaving the alternate screen")
+    void concurrentShutdownHooks() throws Exception {
+        terminal = createTerminal("");
+        Thread kitty = hook("kittyKeyboardShutdownHook");
+        Thread dec = hook("decModesShutdownHook");
+        int startupLength = written().length();
+        Object outputLock = field("outputLock");
+        Thread kittyRunner = new Thread(kitty::run);
+
+        synchronized (outputLock) {
+            kittyRunner.start();
+            long deadline = System.currentTimeMillis() + EVENT_TIMEOUT_MILLIS;
+            while ((kittyRunner.getState() != Thread.State.BLOCKED)
+                    && (System.currentTimeMillis() < deadline)) {
+                Thread.yield();
+            }
+            assertEquals(Thread.State.BLOCKED, kittyRunner.getState());
+            dec.run();
+        }
+        kittyRunner.join(EVENT_TIMEOUT_MILLIS);
+        assertFalse(kittyRunner.isAlive());
+        terminal.closeTerminal();
+        terminal = null;
+        assertKittyPopBeforeScreenExit(written().substring(startupLength));
+    }
+
+    private void assertKittyPopBeforeScreenExit(final String shutdown) {
+        int pop = shutdown.indexOf("\033[<u");
+        int screenExit = shutdown.indexOf("\033[?1049l");
+        assertEquals(1, countOccurrences(shutdown, "\033[<u"));
+        assertTrue(pop >= 0 && screenExit > pop);
+    }
+
+    private Object field(final String name) throws Exception {
+        Field field = ECMA48Terminal.class.getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(terminal);
+    }
+
+    private Thread hook(final String name) throws Exception {
+        Thread hook = (Thread) field(name);
+        assertTrue(hook != null);
+        return hook;
     }
 
     @Test

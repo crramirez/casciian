@@ -37,6 +37,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 import casciian.TKeypress;
@@ -364,6 +365,25 @@ public class ECMA48 implements Runnable {
      * Which mouse encoding is active.
      */
     private MouseEncoding mouseEncoding = MouseEncoding.X10;
+
+    /**
+     * DEC private modes saved by XTSAVE (CSI ? Pm s), keyed by mode number.
+     * Like xterm, there is one saved value per mode and no stack.  The
+     * mouse tracking and mouse encoding modes share a slot each, see
+     * savedMouseProtocol and savedMouseEncoding.
+     */
+    private final Map<Integer, Boolean> savedPrivateModes = new HashMap<>();
+
+    /**
+     * Mouse protocol saved by XTSAVE of mode 1000, 1002 or 1003.  Without a
+     * saved value, XTRESTORE restores the zero value, as xterm does.
+     */
+    private MouseProtocol savedMouseProtocol = MouseProtocol.OFF;
+
+    /**
+     * Mouse encoding saved by XTSAVE of mode 1005 or 1006.
+     */
+    private MouseEncoding savedMouseEncoding = MouseEncoding.X10;
 
     /**
      * If true, onFocus() and onUnfocus() will send XTerm FOCUS_MOUSE_MODE
@@ -3165,7 +3185,21 @@ public class ECMA48 implements Runnable {
             }
         }
 
-        for (Integer i: csiParams) {
+        setToggle(csiParams, decPrivateModeFlag, value);
+    }
+
+    /**
+     * Set or unset one or more toggles.
+     *
+     * @param modes the mode numbers to change
+     * @param decPrivateModeFlag true for DEC private modes, false for ANSI
+     * modes
+     * @param value true for set ('h'), false for reset ('l')
+     */
+    private void setToggle(final List<Integer> modes,
+        final boolean decPrivateModeFlag, final boolean value) {
+
+        for (Integer i: modes) {
 
             switch (i) {
 
@@ -5344,6 +5378,114 @@ public class ECMA48 implements Runnable {
     }
 
     /**
+     * Check whether the current CSI sequence has the '?' private marker.
+     *
+     * @return true if it does
+     */
+    private boolean hasPrivateMarker() {
+        return collectBuffer.indexOf("?") >= 0;
+    }
+
+    /**
+     * XTSAVE - Save DEC private mode values.  Each mode keeps one saved
+     * value which replaces any earlier one.  Modes that are not supported
+     * are ignored.
+     */
+    private void xtsave() {
+        for (Integer mode: csiParams) {
+            switch (mode) {
+            case 1000:
+            case 1002:
+            case 1003:
+                savedMouseProtocol = mouseProtocol;
+                break;
+            case 1005:
+            case 1006:
+                savedMouseEncoding = mouseEncoding;
+                break;
+            default:
+                if (isSavableMode(mode)) {
+                    savedPrivateModes.put(mode,
+                        decPrivateModeState(mode) == 1);
+                }
+                break;
+            }
+        }
+    }
+
+    /**
+     * XTRESTORE - Restore DEC private mode values.  Like xterm, a mode that
+     * was never saved is restored to the reset state.  The change is made
+     * with the same code as DECSET/DECRST, but only if the mode differs, so
+     * that restoring an unchanged mode has no side effects.
+     */
+    private void xtrestore() {
+        for (Integer mode: csiParams) {
+            switch (mode) {
+            case 1000:
+            case 1002:
+            case 1003:
+                if (mouseProtocol != savedMouseProtocol) {
+                    switch (savedMouseProtocol) {
+                    case NORMAL:
+                        setToggle(List.of(1000), true, true);
+                        break;
+                    case BUTTONEVENT:
+                        setToggle(List.of(1002), true, true);
+                        break;
+                    case ANYEVENT:
+                        setToggle(List.of(1003), true, true);
+                        break;
+                    default:
+                        setToggle(List.of(1000), true, false);
+                        break;
+                    }
+                }
+                break;
+            case 1005:
+            case 1006:
+                if (mouseEncoding != savedMouseEncoding) {
+                    switch (savedMouseEncoding) {
+                    case UTF8:
+                        setToggle(List.of(1005), true, true);
+                        break;
+                    case SGR:
+                        setToggle(List.of(1006), true, true);
+                        break;
+                    default:
+                        setToggle(List.of(1005), true, false);
+                        break;
+                    }
+                }
+                break;
+            default:
+                if (isSavableMode(mode)) {
+                    boolean saved = savedPrivateModes.getOrDefault(mode, false);
+                    if ((decPrivateModeState(mode) == 1) != saved) {
+                        setToggle(List.of(mode), true, saved);
+                    }
+                }
+                break;
+            }
+        }
+    }
+
+    /**
+     * Check whether XTSAVE and XTRESTORE handle a DEC private mode.  The
+     * modes that clear the screen (3, 1047-1049) or are not changeable here
+     * are left out.
+     *
+     * @param mode the mode number
+     * @return true if the mode can be saved and restored
+     */
+    private boolean isSavableMode(final int mode) {
+        return switch (mode) {
+            case 1, 5, 6, 7, 25, 80, 1004, 1070, 8452 -> true;
+            default -> false;
+        };
+    }
+
+    /**
      * DECRQM - Request DEC private mode flags.
      */
     private void decrqm() {
@@ -5361,8 +5503,58 @@ public class ECMA48 implements Runnable {
 
         int Ps = 2;         // Reset
         if (decPrivateModeFlag) {
+            Ps = decPrivateModeState(i);
+            if (s8c1t == true) {
+                writeRemote(String.format("\u009b?%d;%d$y", i, Ps));
+            } else {
+                writeRemote(String.format("\033[?%d;%d$y", i, Ps));
+            }
+            return;
+        }
 
-            switch (i) {
+        switch (i) {
+        case 4:
+            // IRM
+            if (insertMode == true) {
+                Ps = 1;     // Set
+            }
+            break;
+        case 12:
+            // SRM
+            if (fullDuplex == true) {
+                Ps = 1;     // Set
+            }
+            break;
+        case 20:
+            // LNM
+            if (newLineMode == true) {
+                Ps = 1;     // Set
+            }
+            break;
+        default:
+            // Unsupported option
+            Ps = 0;
+            break;
+        }
+        if (s8c1t == true) {
+            writeRemote(String.format("\u009b%d;%d$y", i, Ps));
+        } else {
+            writeRemote(String.format("\033[%d;%d$y", i, Ps));
+        }
+
+    }
+
+    /**
+     * Get the DECRPM state of a DEC private mode.
+     *
+     * @param mode the mode number
+     * @return 0 (not recognized), 1 (set), 2 (reset), or 4 (permanently
+     * reset)
+     */
+    private int decPrivateModeState(final int mode) {
+        int Ps = 2;         // Reset
+        {
+            switch (mode) {
             case 1:
                 // DECCKM
                 if (arrowKeyMode == ArrowKeyMode.VT100) {
@@ -5452,6 +5644,12 @@ public class ECMA48 implements Runnable {
                     Ps = 1;     // Set
                 }
                 break;
+            case 1004:
+                // Mouse: focus reporting
+                if (focusMouseMode) {
+                    Ps = 1;     // Set
+                }
+                break;
             case 1005:
                 // Mouse: UTF-8 coordinates
                 if (mouseEncoding == MouseEncoding.UTF8) {
@@ -5488,44 +5686,8 @@ public class ECMA48 implements Runnable {
                 Ps = 0;
                 break;
             }
-            if (s8c1t == true) {
-                writeRemote(String.format("\u009b?%d;%d$y", i, Ps));
-            } else {
-                writeRemote(String.format("\033[?%d;%d$y", i, Ps));
-            }
-            return;
         }
-
-        switch (i) {
-        case 4:
-            // IRM
-            if (insertMode == true) {
-                Ps = 1;     // Set
-            }
-            break;
-        case 12:
-            // SRM
-            if (fullDuplex == true) {
-                Ps = 1;     // Set
-            }
-            break;
-        case 20:
-            // LNM
-            if (newLineMode == true) {
-                Ps = 1;     // Set
-            }
-            break;
-        default:
-            // Unsupported option
-            Ps = 0;
-            break;
-        }
-        if (s8c1t == true) {
-            writeRemote(String.format("\u009b%d;%d$y", i, Ps));
-        } else {
-            writeRemote(String.format("\033[%d;%d$y", i, Ps));
-        }
-
+        return Ps;
     }
 
     /**
@@ -7168,10 +7330,19 @@ public class ECMA48 implements Runnable {
                     }
                     break;
                 case 'r':
-                    // DECSTBM - Set top and bottom margins
-                    decstbm();
+                    if (hasPrivateMarker()) {
+                        // XTRESTORE
+                        xtrestore();
+                    } else {
+                        // DECSTBM - Set top and bottom margins
+                        decstbm();
+                    }
                     break;
                 case 's':
+                    if (hasPrivateMarker()) {
+                        // XTSAVE
+                        xtsave();
+                    }
                     break;
                 case 't':
                     if (type == DeviceType.XTERM) {
