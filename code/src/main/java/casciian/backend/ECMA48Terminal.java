@@ -1755,11 +1755,10 @@ public class ECMA48Terminal extends LogicalScreen
      * from the shutdown hook.
      */
     private void disableKittyKeyboard() {
-        if (!kittyKeyboardPushed.compareAndSet(true, false)) {
-            return;
-        }
-
         synchronized (outputLock) {
+            if (!kittyKeyboardPushed.compareAndSet(true, false)) {
+                return;
+            }
             PrintWriter out = output;
             if (out != null) {
                 out.printf("%s", KittyKeyboard.DISABLE);
@@ -1974,6 +1973,7 @@ public class ECMA48Terminal extends LogicalScreen
             PrintWriter writer = output;
             if ((writer != null) && !decModesCleanedUp) {
                 decModesCleanedUp = true;
+                disableKittyKeyboard();
                 terminal.enableMouseReporting(false);
                 writer.printf("%s%s", cursor(true), defaultColor());
                 writer.write(END_SYNCHRONIZED_UPDATE);
