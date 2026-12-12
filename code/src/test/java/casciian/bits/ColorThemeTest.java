@@ -26,6 +26,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.Consumer;
 
@@ -35,6 +36,27 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class ColorThemeTest {
+
+    @Test
+    void testOverlineThemeWithTurkishDefaultLocale() {
+        Locale previous = Locale.getDefault();
+        try {
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+            ColorTheme theme = new ColorTheme();
+            theme.setColorFromString("test.color",
+                "BOLD BLINK OVERLINE BRIGHT red on blue");
+
+            CellAttributes attr = theme.getColor("test.color");
+            assertThat(attr).isNotNull();
+            assertThat(attr.isBold()).isTrue();
+            assertThat(attr.isBlink()).isTrue();
+            assertThat(attr.isOverline()).isTrue();
+            assertThat(attr.getForeColor()).isEqualTo(Color.BRIGHT_RED);
+            assertThat(attr.getBackColor()).isEqualTo(Color.BLUE);
+        } finally {
+            Locale.setDefault(previous);
+        }
+    }
 
     @Test
     void testOverlineThemeRoundTrip(@TempDir final Path tempDir)

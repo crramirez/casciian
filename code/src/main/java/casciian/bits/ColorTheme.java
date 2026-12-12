@@ -29,6 +29,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.SortedMap;
 import java.util.StringTokenizer;
@@ -1329,7 +1330,7 @@ public class ColorTheme {
         StringTokenizer tokenizer = new StringTokenizer(text);
         while (tokenizer.hasMoreTokens()) {
             String token = tokenizer.nextToken();
-            String lower = token.toLowerCase();
+            String lower = token.toLowerCase(Locale.ROOT);
 
             switch (lower) {
             case "bold":
