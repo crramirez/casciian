@@ -280,6 +280,7 @@ public class TTextAnsi extends TScrollable {
             themed.setTo(base);
             themed.setBold(cell.isBold());
             themed.setUnderlineStyle(cell.getUnderlineStyle());
+            themed.setOverline(cell.isOverline());
             themed.setBlink(cell.isBlink());
             themed.setReverse(cell.isReverse());
             themed.setFaint(cell.isFaint());

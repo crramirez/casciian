@@ -238,6 +238,26 @@ Note that the built-in ECMA-48 terminal emulator always treats a received bold
 attribute transparently (as if this property were `false`), so terminal
 sessions are reproduced faithfully regardless of the setting.
 
+### Overline text decoration
+
+ECMA-48 overline is available through `CellAttributes.isOverline()`,
+`setOverline(boolean)`, and `CellAttributes.builder().overline(true)`.
+It is independent of underline, strikethrough, bold, and reverse video.
+Casciian's ECMA48 backend emits SGR 53/55, and both the ANSI viewer and
+built-in terminal emulator parse these sequences, including nested sessions.
+SGR 0 resets overline.
+
+Custom theme definitions accept `overline`, for example
+`overline bright cyan on black`. Rich-text markup accepts `[overline]text[/]`.
+No built-in theme, including the default Turbo Vision theme, enables it.
+
+Actual decoration depends on host terminal support; unsupported terminals may
+show undecorated text. Do not rely on overline for essential structural
+elements unless terminal support is established. The existing ANSI / markup
+demo includes combinations, spaces, Unicode, and compact table separators.
+See [overline support](docs/overline.md) for implementation and compatibility
+details.
+
 ### 256-color palette (color cube)
 
 In addition to the 16 ANSI colors and 24-bit RGB (`ESC[38;2;r;g;b`), Casciian

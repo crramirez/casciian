@@ -2734,6 +2734,9 @@ public class ECMA48Terminal extends LogicalScreen
                         attrSgr.append(";29");
                     }
                 }
+                if (lCell.isOverline() != lastAttr.isOverline()) {
+                    attrSgr.append(lCell.isOverline() ? ";53" : ";55");
+                }
                 if (!attrSgr.isEmpty()) {
                     if (DEBUG_TO_STDERR && reallyDebug) {
                         System.err.println("2 attr: " + attrSgr.substring(1));

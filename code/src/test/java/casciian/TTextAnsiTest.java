@@ -21,11 +21,38 @@ import static org.junit.jupiter.api.Assertions.*;
 import casciian.bits.CellAttributes;
 import casciian.bits.Color;
 import casciian.bits.RichText;
+import casciian.backend.HeadlessBackend;
+
+import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Tests for {@link TTextAnsi}.
  */
 class TTextAnsiTest {
+
+    @Test
+    void testOverlineSurvivesThemeSubstitutionAndAppending() {
+        HeadlessBackend backend = new HeadlessBackend();
+        TApplication application = new TApplication(backend);
+        try {
+            TWindow window = new TWindow(application, "Attributes", 0, 0, 40, 10);
+            TTextAnsi widget = new TTextAnsi(window, "\033[4;9;53mA ",
+                0, 0, 20, 4);
+            widget.appendText("\u754c\033[55mB");
+            widget.draw();
+            for (int x = 0; x < 4; x++) {
+                assertThat(backend.getCharXY(x, 0).isOverline())
+                    .as("column %s", x).isTrue();
+                assertThat(backend.getCharXY(x, 0).isUnderline()).isTrue();
+                assertThat(backend.getCharXY(x, 0).isStrikethrough()).isTrue();
+            }
+            assertThat(backend.getCharXY(4, 0).isOverline()).isFalse();
+            assertThat(backend.getCharXY(4, 0).isUnderline()).isTrue();
+        } finally {
+            application.exit();
+            backend.shutdown();
+        }
+    }
 
     // -----------------------------------------------------------------------
     // Constructor and basic properties

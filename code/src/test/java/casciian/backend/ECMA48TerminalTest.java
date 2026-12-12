@@ -42,6 +42,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Tests for ECMA48Terminal - validates color conversion, RGB color handling,
@@ -2122,6 +2123,114 @@ class ECMA48TerminalTest {
         assertTrue(output.contains(
             "\033[?1002h\033[?1003h\033[?1005h\033[?1006h"),
             escapeForDisplay(output));
+    }
+
+    @Test
+    void overlineTransitionsCombineWithoutChangingOtherDecorations() {
+        terminal = createTerminal();
+        terminal.setDimensions(12, 1);
+        CellAttributes attr = CellAttributes.builder()
+            .underline(true).strikethrough(true).overline(true).build();
+        terminal.putStringXY(0, 0, "AB", attr);
+        attr.setOverline(false);
+        terminal.putCharXY(2, 0, 'C', attr);
+        attr.setOverline(true);
+        terminal.putCharXY(3, 0, 'D', attr);
+        attr.setOverline(false);
+        terminal.putCharXY(4, 0, 'E', attr);
+        outputStream.reset();
+        terminal.flushPhysical();
+        String output = outputStream.toString(StandardCharsets.UTF_8);
+        assertThat(output).contains("\033[4;9;53mAB\033[55mC\033[53mD");
+        assertThat(output).contains("D\033[55mE");
+    }
+
+    @Test
+    void overlineOnlyChangesInvalidatePhysicalCellsButUnchangedCellsDoNot() {
+        terminal = createTerminal();
+        terminal.setDimensions(12, 1);
+        CellAttributes attr = new CellAttributes();
+        terminal.putCharXY(0, 0, 'A', attr);
+        terminal.flushPhysical();
+        attr.setOverline(true);
+        terminal.putCharXY(0, 0, 'A', attr);
+        outputStream.reset();
+        terminal.flushPhysical();
+        assertThat(outputStream.toString(StandardCharsets.UTF_8))
+            .contains("\033[53mA");
+
+        outputStream.reset();
+        terminal.flushPhysical();
+        assertThat(outputStream.toString(StandardCharsets.UTF_8))
+            .doesNotContain("\033[53m", "\033[55m", "A");
+
+        attr.setOverline(false);
+        terminal.putCharXY(0, 0, 'A', attr);
+        outputStream.reset();
+        terminal.flushPhysical();
+        assertThat(outputStream.toString(StandardCharsets.UTF_8)).contains("A")
+            .doesNotContain("\033[53m");
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 5, 11})
+    void overlinedBlanksArePrintedBeforeEraseAndCanBeErased(final int x) {
+        terminal = createTerminal();
+        terminal.setDimensions(12, 1);
+        terminal.flushPhysical();
+        CellAttributes overline = CellAttributes.builder().overline(true).build();
+        terminal.putCharXY(x, 0, ' ', overline);
+        outputStream.reset();
+        terminal.flushPhysical();
+        String output = outputStream.toString(StandardCharsets.UTF_8);
+        assertThat(output).contains("\033[53m ");
+        int erase = output.indexOf("\033[K");
+        assertThat(erase == -1 || erase > output.indexOf("\033[53m ")).isTrue();
+
+        terminal.putCharXY(x, 0, ' ', new CellAttributes());
+        outputStream.reset();
+        terminal.flushPhysical();
+        assertThat(outputStream.toString(StandardCharsets.UTF_8))
+            .contains(" ")
+            .doesNotContain("\033[53m");
+    }
+
+    @Test
+    void clearingOverlinedTailResetsRenditionBeforeTerminalErase() {
+        terminal = createTerminal();
+        terminal.setDimensions(12, 1);
+        terminal.putStringXY(0, 0, "A           ",
+            CellAttributes.builder().overline(true).build());
+        terminal.flushPhysical();
+        terminal.putStringXY(1, 0, "           ", new CellAttributes());
+        outputStream.reset();
+        terminal.flushPhysical();
+        assertThat(outputStream.toString(StandardCharsets.UTF_8))
+            .contains("\033[0;37;40m\033[K");
+        assertThat(terminal.getCharXY(0, 0).isOverline()).isTrue();
+        assertThat(terminal.getCharXY(1, 0).isOverline()).isFalse();
+    }
+
+    @Test
+    void overlineWideGlyphsAndUnicodeKeepBothHalvesInSync() {
+        terminal = createTerminal();
+        terminal.setDimensions(12, 1);
+        CellAttributes attr = CellAttributes.builder().overline(true).build();
+        terminal.putStringXY(0, 0, "\u03bb\u754c", attr);
+        outputStream.reset();
+        terminal.flushPhysical();
+        assertThat(outputStream.toString(StandardCharsets.UTF_8))
+            .contains("\033[53m\u03bb\u754c");
+        assertThat(terminal.getCharXY(1, 0).isOverline()).isTrue();
+        assertThat(terminal.getCharXY(2, 0).isOverline()).isTrue();
+
+        attr.setOverline(false);
+        terminal.putCharXY(1, 0, 0x754C, attr);
+        outputStream.reset();
+        terminal.flushPhysical();
+        assertThat(outputStream.toString(StandardCharsets.UTF_8))
+            .containsOnlyOnce("\u754c").doesNotContain("\033[53m");
+        assertThat(terminal.getCharXY(2, 0).isOverline()).isFalse();
     }
 
     // Helper methods

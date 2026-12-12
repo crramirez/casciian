@@ -32,8 +32,29 @@ import java.util.function.Consumer;
 import static casciian.bits.Color.BLACK;
 import static casciian.bits.Color.WHITE;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
 
 class ColorThemeTest {
+
+    @Test
+    void testOverlineThemeRoundTrip(@TempDir final Path tempDir)
+            throws IOException {
+        ColorTheme theme = new ColorTheme();
+        theme.setColorFromString("test.named", "bold OVERLINE red on blue");
+        theme.setColorFromString("test.rgb", "overline #123456 on #654321");
+        theme.setColor("test.palette", CellAttributes.builder().overline(true)
+            .foreColorPalette(214).backColorPalette(17).build());
+        Path saved = tempDir.resolve("overline.theme");
+        theme.save(saved.toString());
+        ColorTheme restored = new ColorTheme();
+        restored.load(saved.toString());
+        for (String key : new String[] {"test.named", "test.rgb", "test.palette"}) {
+            assertThat(restored.getColor(key))
+                .isEqualTo(theme.getColor(key));
+            assertThat(restored.getColor(key).isOverline())
+                .isTrue();
+        }
+    }
 
     @Test
     void testControlPaddingDefaultsAndThemeOverrides() {

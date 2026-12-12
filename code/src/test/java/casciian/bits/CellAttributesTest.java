@@ -2,8 +2,52 @@ package casciian.bits;
 
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
 
 class CellAttributesTest {
+
+    @Test
+    void testOverlineCopiesResetsAndCoexistsWithOtherAttributes() {
+        CellAttributes plain = CellAttributes.builder()
+            .underline(true).strikethrough(true).bold(true).reverse(true)
+            .build();
+        assertThat(plain.isOverline()).isFalse();
+        CellAttributes decorated = new CellAttributes(plain);
+        decorated.setOverline(true);
+        assertThat(decorated).isNotEqualTo(plain);
+        assertThat(decorated.hashCode())
+            .isNotEqualTo(plain.hashCode());
+
+        CellAttributes copy = new CellAttributes();
+        copy.setTo(decorated);
+        assertThat(copy).isEqualTo(decorated)
+            .hasSameHashCodeAs(decorated);
+        assertThat(new Cell(decorated).isOverline())
+            .isTrue();
+        assertThat(copy.toHtml())
+            .contains("text-decoration: underline overline line-through");
+        assertThat(copy.toString())
+            .contains("overline ");
+
+        copy.setOverline(false);
+        assertThat(copy).isEqualTo(plain);
+        copy.reset();
+        assertThat(copy)
+            .isEqualTo(new CellAttributes());
+
+        CellAttributes animated = CellAttributes.builder().overline(true).build();
+        animated.setPulse(true, true, 12);
+        animated.setPulseColorRGB(0x55AAFF);
+        copy.setAnimations(animated.getAnimations());
+        assertThat(copy.isOverline()).isFalse();
+        copy.setOverline(true);
+        copy.setAnimations(0);
+        assertThat(copy.isOverline()).isTrue();
+        animated.setOverline(false);
+        assertThat(animated.isPulse()).isTrue();
+        copy.reset();
+        assertThat(copy.isOverline()).isFalse();
+    }
 
     @Test
     void testBuilder() {

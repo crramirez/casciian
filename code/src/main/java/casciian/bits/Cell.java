@@ -476,7 +476,7 @@ public class Cell extends CellAttributes {
 
     /**
      * Check to see if this cell has default attributes: white foreground,
-     * black background, no bold/blink/reverse/underline/protect, and a
+     * black background, no text decorations or protection, and a
      * character value of ' ' (space).
      *
      * @return true if this cell has default attributes.
@@ -491,6 +491,7 @@ public class Cell extends CellAttributes {
             && !isBlink()
             && !isReverse()
             && !isUnderline()
+            && !isOverline()
             && !isFaint()
             && !isItalic()
             && !isHidden()

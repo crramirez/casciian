@@ -86,6 +86,11 @@ public class CellAttributes {
     private static final int PROTECT    = 0x08;
 
     /**
+     * Overline attribute.
+     */
+    private static final int OVERLINE   = 0x10;
+
+    /**
      * Default foreground color.
      */
     private static final int DEFAULT_FORECOLOR    = 0x20;
@@ -224,7 +229,7 @@ public class CellAttributes {
 
     /**
      * Public constructor sets default values of the cell to white-on-black,
-     * no bold/blink/reverse/underline/protect.
+     * no text decorations or protection.
      *
      * @see #reset()
      */
@@ -381,6 +386,29 @@ public class CellAttributes {
         }
         if (underlineStyle == UNDERLINE_STYLE_NONE) {
             underlineStyle = UNDERLINE_STYLE_SINGLE;
+        }
+    }
+
+    /**
+     * Get the independent ECMA-48 overline attribute.
+     *
+     * @return true if overline is enabled
+     */
+    public final boolean isOverline() {
+        return ((flags & OVERLINE) != 0);
+    }
+
+    /**
+     * Set overline (SGR 53 to enable, SGR 55 to disable). Visual rendering
+     * depends on host terminal support.
+     *
+     * @param overline new overline value
+     */
+    public final void setOverline(final boolean overline) {
+        if (overline) {
+            flags |= OVERLINE;
+        } else {
+            flags &= ~OVERLINE;
         }
     }
 
@@ -812,7 +840,7 @@ public class CellAttributes {
 
     /**
      * Set to default: white foreground on black background, no
-     * bold/underline/blink/rever/protect.
+     * text decorations or protection.
      */
     public void reset() {
         flags           = 0;
@@ -915,7 +943,7 @@ public class CellAttributes {
             } else {
                 sb.append(backColor.toString());
             }
-            return sb.toString();
+            return (isOverline() ? "overline " : "") + sb.toString();
         }
         if ((foreColorRGB >= 0) || (backColorRGB >= 0)) {
             StringBuilder sb = new StringBuilder("RGB: ");
@@ -933,13 +961,14 @@ public class CellAttributes {
                 sb.append(String.format("#%06x",
                         (backColorRGB & 0xFFFFFF)));
             }
-            return sb.toString();
+            return (isOverline() ? "overline " : "") + sb.toString();
         }
-        return String.format("%s%s%s%s%s%s%s%s on %s", (isBold() ? "bold " : ""),
+        return String.format("%s%s%s%s%s%s%s%s%s on %s", (isBold() ? "bold " : ""),
             (isFaint() ? "faint " : ""), (isItalic() ? "italic " : ""),
             getUnderlineDescription(), (isBlink() ? "blink " : ""),
             (isStrikethrough() ? "strikethrough " : ""),
-            (isHidden() ? "hidden " : ""), foreColor, backColor);
+            (isHidden() ? "hidden " : ""), (isOverline() ? "overline " : ""),
+            foreColor, backColor);
     }
 
     /**
@@ -961,6 +990,9 @@ public class CellAttributes {
         List<String> decorations = new ArrayList<>();
         if (isUnderline()) {
             decorations.add("underline");
+        }
+        if (isOverline()) {
+            decorations.add("overline");
         }
         if (isStrikethrough()) {
             decorations.add("line-through");
@@ -1200,6 +1232,17 @@ public class CellAttributes {
          */
         public Builder underline(final boolean underline) {
             attributes.setUnderline(underline);
+            return this;
+        }
+
+        /**
+         * Set the overline flag.
+         *
+         * @param overline new overline flag
+         * @return this builder
+         */
+        public Builder overline(final boolean overline) {
+            attributes.setOverline(overline);
             return this;
         }
 

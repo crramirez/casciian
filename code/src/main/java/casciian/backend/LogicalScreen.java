@@ -2254,6 +2254,7 @@ public class LogicalScreen implements Screen {
 
                     if (!overCell.isImage() && overCell.isSpaceChar()
                         && !overCell.isUnderline()
+                        && !overCell.isOverline()
                         && !overCell.isReverse()
                         && !overCell.isStrikethrough()
                     ) {
@@ -2305,6 +2306,7 @@ public class LogicalScreen implements Screen {
                     thisCell.setBlink(overCell.isBlink());
                     thisCell.setUnderline(overCell.isUnderline());
                     thisCell.setStrikethrough(overCell.isStrikethrough());
+                    thisCell.setOverline(overCell.isOverline());
                     thisCell.setReverse(overCell.isReverse());
                     thisCell.setUnderlineStyle(overCell.getUnderlineStyle());
                     thisCell.setProtect(overCell.isProtect());
