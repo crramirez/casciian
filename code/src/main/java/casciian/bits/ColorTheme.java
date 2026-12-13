@@ -29,6 +29,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.SortedMap;
 import java.util.StringTokenizer;
@@ -1242,6 +1243,9 @@ public class ColorTheme {
         if (color.isBlink()) {
             sb.append("blink ");
         }
+        if (color.isOverline()) {
+            sb.append("overline ");
+        }
         sb.append(channelToThemeString(color, true));
         sb.append(" on ");
         sb.append(channelToThemeString(color, false));
@@ -1292,7 +1296,7 @@ public class ColorTheme {
     /**
      * Set a color based on a text string.  The color text string is of the
      * form:
-     * <code>[ bold ] [ blink ] foreground on background</code>
+     * <code>[ bold ] [ blink ] [ overline ] foreground on background</code>
      *
      * <p>
      * Each of {@code foreground} and {@code background} is parsed
@@ -1326,7 +1330,7 @@ public class ColorTheme {
         StringTokenizer tokenizer = new StringTokenizer(text);
         while (tokenizer.hasMoreTokens()) {
             String token = tokenizer.nextToken();
-            String lower = token.toLowerCase();
+            String lower = token.toLowerCase(Locale.ROOT);
 
             switch (lower) {
             case "bold":
@@ -1334,6 +1338,9 @@ public class ColorTheme {
                 continue;
             case "blink":
                 color.setBlink(true);
+                continue;
+            case "overline":
+                color.setOverline(true);
                 continue;
             case "bright":
                 // Applies to the next named color token.

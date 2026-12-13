@@ -19,11 +19,27 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Tests for {@link CasciianMarkupParser}.
  */
 class CasciianMarkupParserTest {
+
+    @Test
+    void testOverlineSurvivesAnsiMarkupRoundTripAndNestedScopes() {
+        RichText ansi = AnsiParser.toRichText("\033[4;9;53mA B\033[55mC");
+        String markup = CasciianMarkupParser.toMarkup(ansi);
+        assertThat(markup).contains("overline");
+        RichText restored = CasciianMarkupParser.parse(markup);
+        assertThat(restored.getRuns())
+            .isEqualTo(ansi.getRuns());
+        RichText nested = CasciianMarkupParser.parse(
+            "[overline]A[underline strike] B[/]C[/]D");
+        assertThat(nested.getRuns())
+            .extracting(run -> run.getAttributes().isOverline())
+            .containsExactly(true, true, true, false);
+    }
 
     // -----------------------------------------------------------------------
     // Edge cases

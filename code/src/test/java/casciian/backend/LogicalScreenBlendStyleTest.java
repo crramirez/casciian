@@ -16,11 +16,13 @@
 package casciian.backend;
 
 import casciian.bits.CellAttributes;
+import casciian.bits.Cell;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Tests that {@link LogicalScreen#blendScreen} preserves text style flags
@@ -30,6 +32,29 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 @DisplayName("LogicalScreen.blendScreen preserves text styles")
 class LogicalScreenBlendStyleTest {
+
+    @Test
+    void overlinedSpacesSurviveBlendingAndScreenCopies() {
+        LogicalScreen under = new LogicalScreen(5, 2);
+        under.putCharXY(0, 0, 'X', new CellAttributes());
+        LogicalScreen over = new LogicalScreen(5, 2);
+        over.putCharXY(0, 0, ' ',
+            CellAttributes.builder().overline(true).build());
+        under.blendScreen(over, 0, 0, 5, 2, 128, false);
+        Cell result = under.getCharXY(0, 0);
+        assertThat(result.getChar()).isEqualTo(' ');
+        assertThat(result.isOverline()).isTrue();
+        assertThat(result.isBlank()).isFalse();
+
+        LogicalScreen copy = new LogicalScreen(1, 1);
+        copy.copyScreen(under.snapshot());
+        assertThat(copy.getCharXY(0, 0))
+            .isEqualTo(result);
+        over.putCharXY(0, 0, 'Y', new CellAttributes());
+        copy.blendScreen(over, 0, 0, 5, 2, 128, false);
+        assertThat(copy.getCharXY(0, 0).isOverline())
+            .isFalse();
+    }
 
     private static class TestableLogicalScreen extends LogicalScreen {
         TestableLogicalScreen(final int width, final int height) {

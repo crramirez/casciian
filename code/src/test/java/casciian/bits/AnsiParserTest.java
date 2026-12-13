@@ -19,6 +19,7 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Tests for {@link AnsiParser}.
@@ -366,6 +367,25 @@ class AnsiParserTest {
             "\033[9mA\033[29mB", 80);
         assertTrue(lines.get(0).getCells().get(0).isStrikethrough());
         assertFalse(lines.get(0).getCells().get(1).isStrikethrough());
+    }
+
+    @Test
+    void testOverlineAndIndependentResets() {
+        List<Cell> cells = AnsiParser.parse(
+            "\033[1;4;7;9;53mA \033[55mB\033[53;24;29mC\033[0mD",
+            80).get(0).getCells();
+        assertThat(cells.get(0).isOverline()).isTrue();
+        assertThat(cells.get(1).isOverline()).isTrue();
+        assertThat(cells.get(1).isBlank()).isFalse();
+        assertThat(cells.get(2).isOverline()).isFalse();
+        assertThat(cells.get(2).isUnderline()).isTrue();
+        assertThat(cells.get(2).isStrikethrough()).isTrue();
+        assertThat(cells.get(2).isBold()).isTrue();
+        assertThat(cells.get(2).isReverse()).isTrue();
+        assertThat(cells.get(3).isOverline()).isTrue();
+        assertThat(cells.get(3).isUnderline()).isFalse();
+        assertThat(cells.get(3).isStrikethrough()).isFalse();
+        assertThat(cells.get(4).isOverline()).isFalse();
     }
 
     @Test

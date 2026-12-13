@@ -4289,7 +4289,9 @@ public class ECMA48 implements Runnable {
     }
 
     /**
-     * SGR - Select graphics rendition.
+     * SGR - Select graphics rendition. Standard attributes, including
+     * independent overline (53/55), are applied through SgrUtil and retained
+     * in the saveable rendition state.
      */
     private void sgr() {
         for (int i = 0; i < collectBuffer.length(); i++) {

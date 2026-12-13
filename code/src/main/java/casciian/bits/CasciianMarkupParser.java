@@ -54,7 +54,7 @@ import java.util.Locale;
  * <p>Supported style tokens (whitespace-separated inside a tag):</p>
  * <ul>
  *   <li>{@code bold}, {@code faint} (alias {@code dim}), {@code italic},
- *       {@code blink}, {@code reverse}, {@code hidden},
+ *       {@code blink}, {@code reverse}, {@code hidden}, {@code overline},
  *       {@code strike} (alias {@code strikethrough})</li>
  *   <li>{@code underline} (alias {@code u}) for a single underline, or
  *       {@code u=<style>} / {@code underline=<style>} where {@code <style>} is
@@ -171,8 +171,8 @@ public final class CasciianMarkupParser {
      * aliases, and spelling are not retained.
      *
      * <p>Only markup-supported attributes are represented: bold, faint,
-     * italic, blink, reverse, hidden, strikethrough, underline style, foreground
-     * and background colors, and hyperlinks.  Other CellAttributes state
+     * italic, blink, reverse, hidden, strikethrough, overline, underline style,
+     * foreground and background colors, and hyperlinks. Other CellAttributes state
      * (such as protection, bold transparency, and animations), inactive color
      * fields behind terminal-default colors, and empty hyperlink URIs are not
      * represented.</p>
@@ -215,6 +215,9 @@ public final class CasciianMarkupParser {
             }
             if (attr.isStrikethrough()) {
                 tokens.add("strike");
+            }
+            if (attr.isOverline()) {
+                tokens.add("overline");
             }
             String link = attr.getHyperlink();
             boolean hasLink = link != null && !link.isEmpty();
@@ -418,6 +421,9 @@ public final class CasciianMarkupParser {
             return;
         case "hidden":
             attr.setHidden(true);
+            return;
+        case "overline":
+            attr.setOverline(true);
             return;
         case "strike", "strikethrough":
             attr.setStrikethrough(true);

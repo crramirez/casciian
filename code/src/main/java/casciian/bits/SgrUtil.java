@@ -168,6 +168,8 @@ public final class SgrUtil {
     private static final int SGR_REVERSE_OFF        = 27;
     private static final int SGR_HIDDEN_OFF         = 28;
     private static final int SGR_STRIKETHROUGH_OFF  = 29;
+    private static final int SGR_OVERLINE           = 53;
+    private static final int SGR_OVERLINE_OFF       = 55;
 
     // --- Foreground colors ---
     private static final int SGR_FG_BASE            = 30; // 30-37
@@ -184,7 +186,7 @@ public final class SgrUtil {
     /**
      * Apply a single SGR code to the given attributes. Handles the standard
      * attribute codes (bold, faint, italic, underline, blink, reverse,
-     * hidden, strikethrough), standard 8 foreground/background colors
+     * hidden, strikethrough, overline), standard 8 foreground/background colors
      * (30–37, 40–47), default color restore (39, 49), and high-intensity
      * colors (90–97, 100–107).
      *
@@ -264,6 +266,12 @@ public final class SgrUtil {
             return true;
         case SGR_STRIKETHROUGH_OFF:
             attr.setStrikethrough(false);
+            return true;
+        case SGR_OVERLINE:
+            attr.setOverline(true);
+            return true;
+        case SGR_OVERLINE_OFF:
+            attr.setOverline(false);
             return true;
 
         // --- Standard foreground colors (30–37) ---

@@ -7,6 +7,7 @@ widget hierarchy, and house style.
 
 | Document | Covers |
 |---|---|
+| [overline.md](overline.md) | ECMA-48 overline (SGR 53/55): API, themes, rendering, emulator propagation, and host compatibility |
 | [kitty-keyboard-protocol.md](kitty-keyboard-protocol.md) | Unambiguous key reporting (CSI u): the handshake, the decoder, why Ctrl+I no longer collapses into Tab, and how to test it against a real terminal |
 | [iterm2-inline-images.md](iterm2-inline-images.md) | iTerm2 inline images (OSC 1337): detection, top priority on iTerm2, the built-in PNG encoder (compression level and row filter choice, with benchmarks), and the pluggable `ImageEncoder` service for add-ons |
 | [bracketed-paste.md](bracketed-paste.md) | Terminal paste detection, `TPasteEvent`, and integration with Casciian's internal clipboard and `cmPaste` command |

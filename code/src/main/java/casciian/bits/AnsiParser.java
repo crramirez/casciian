@@ -30,7 +30,7 @@ import java.util.function.IntUnaryOperator;
  * character by character, honoring newline (LF), carriage return (CR),
  * tab (HT), and wrapping at the specified width. ANSI CSI SGR sequences
  * (ESC [ ... m) are interpreted for foreground/background colors, bold,
- * underline, blink, and reverse attributes.
+ * underline, overline (SGR 53/55), blink, and reverse attributes.
  * </p>
  *
  * <p>

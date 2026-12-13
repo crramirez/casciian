@@ -21,6 +21,22 @@ Basic SGR styles:
   [52mEncircled[0m  (SGR 52)
   [53mOverlined[0m  (SGR 53)
 
+Overline (host terminal support required):
+  Normal text
+  [4mUnderlined text[0m
+  [53mOverlined text[55m Normal again
+  [9mStrikethrough text[0m
+  [53;4mOverline + underline[0m
+  [53;4;9mOverline + underline + strikethrough[0m
+  [53mContinuous    overline    across    spaces     [0m
+  [53mUnicode: λ x̄ ∑   Double-width: 界 日本語[0m
+  [53;7;31mReverse red[0m  [53;32mGreen[0m  [53;36mCyan[0m
+  Compact table (separators share their text row):
+  Item          Quantity
+  [53mApples              12[55m
+  [53mPears                8[55m
+  Unsupported terminals may show undecorated text.
+
 Common style combinations:
   [1;3mBold italic[0m
   [1;4mBold underlined[0m
