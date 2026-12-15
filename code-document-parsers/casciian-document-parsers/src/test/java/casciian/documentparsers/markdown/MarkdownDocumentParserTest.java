@@ -190,8 +190,56 @@ class MarkdownDocumentParserTest {
             "\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2534"
                 + "\u2500\u2500\u2500\u2500\u2500\u2534"
                 + "\u2500\u2500\u2500\u2500\u2500\u2518");
-        assertThat(attributesOf(text, "Name").isBold()).isTrue();
-        assertThat(attributesOf(text, "apple").isBold()).isFalse();
+        RichText.Table table = tables(text).get(0);
+        assertThat(table.getHeaderRows()).isEqualTo(1);
+        assertThat(table.getAlignment(1))
+            .isEqualTo(RichText.Table.Alignment.RIGHT);
+        assertThat(attributesOf(table.getRows().get(0).get(0), "Name")
+            .isBold()).isTrue();
+        assertThat(attributesOf(table.getRows().get(1).get(0), "apple")
+            .isBold()).isFalse();
+    }
+
+    @Test
+    void tablesWrapCellsToFitTheDisplayWidth() {
+        RichText text = parser.parse("""
+            | Item | Description |
+            |------|-------------|
+            | a | one two three four |
+            """, null);
+
+        assertThat(toStrings(RichTextLayout.layout(text, 20))).containsExactly(
+            "\u250c" + "\u2500".repeat(6) + "\u252c"
+                + "\u2500".repeat(11) + "\u2510",
+            "\u2502 Item \u2502 Descripti \u2502",
+            "\u2502      \u2502 on        \u2502",
+            "\u251c" + "\u2500".repeat(6) + "\u253c"
+                + "\u2500".repeat(11) + "\u2524",
+            "\u2502 a    \u2502 one two   \u2502",
+            "\u2502      \u2502 three     \u2502",
+            "\u2502      \u2502 four      \u2502",
+            "\u2514" + "\u2500".repeat(6) + "\u2534"
+                + "\u2500".repeat(11) + "\u2518");
+    }
+
+    @Test
+    void tablesInsideBlockQuotesKeepTheQuoteBar() {
+        RichText text = parser.parse("""
+            > | A |
+            > |---|
+            > | b |
+
+            after
+            """, null);
+
+        assertThat(lines(text)).containsExactly(
+            "\u2502 \u250c\u2500\u2500\u2500\u2510",
+            "\u2502 \u2502 A \u2502",
+            "\u2502 \u251c\u2500\u2500\u2500\u2524",
+            "\u2502 \u2502 b \u2502",
+            "\u2502 \u2514\u2500\u2500\u2500\u2518",
+            "",
+            "after");
     }
 
     @Test
@@ -333,6 +381,11 @@ class MarkdownDocumentParserTest {
             .findFirst()
             .orElseThrow(() -> new AssertionError("No run with " + fragment))
             .getAttributes();
+    }
+
+    private static List<RichText.Table> tables(final RichText text) {
+        return text.getRuns().stream().filter(RichText.Run::isTable)
+            .map(RichText.Run::getTable).toList();
     }
 
     private static List<String> images(final RichText text) {

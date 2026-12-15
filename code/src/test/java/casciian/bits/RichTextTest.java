@@ -302,6 +302,83 @@ class RichTextTest {
     }
 
     // -----------------------------------------------------------------------
+    // Tables
+    // -----------------------------------------------------------------------
+
+    @Test
+    void testTableLayoutRepeatsMarginAndAbsorbsBlockNewline() {
+        RichText.Table table = RichText.Table.builder()
+            .headerRows(1)
+            .alignment(1, RichText.Table.Alignment.RIGHT)
+            .row("Name", "Qty")
+            .row("kiwi", "12")
+            .build();
+        RichText text = RichText.builder()
+            .append("top\n> ")
+            .table(table)
+            .append("\nafter")
+            .build();
+
+        List<RichTextLayout.Line> lines = RichTextLayout.layout(text, 80);
+
+        assertThat(lines).extracting(RichTextTest::cellsToString)
+            .containsExactly(
+                "top",
+                "> \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u252c"
+                    + "\u2500\u2500\u2500\u2500\u2500\u2510",
+                "> \u2502 Name \u2502 Qty \u2502",
+                "> \u251c\u2500\u2500\u2500\u2500\u2500\u2500\u253c"
+                    + "\u2500\u2500\u2500\u2500\u2500\u2524",
+                "> \u2502 kiwi \u2502  12 \u2502",
+                "> \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2534"
+                    + "\u2500\u2500\u2500\u2500\u2500\u2518",
+                "after");
+        assertThat(lines).extracting(RichTextLayout.Line::getSourceLine)
+            .containsExactly(0, 1, 1, 2, 2, 2, 3);
+        assertThat(text.getPlainText())
+            .isEqualTo("top\n> Name\tQty\nkiwi\t12\nafter");
+    }
+
+    @Test
+    void testTableColumnsShrinkAndWrapToTheAvailableWidth() {
+        RichText.Table table = RichText.Table.builder()
+            .row("short", "a much longer cell that has to wrap")
+            .row("x", "")
+            .build();
+        RichText text = RichText.builder().table(table).build();
+
+        for (int width = 12; width <= 50; width++) {
+            final int limit = width;
+            List<RichTextLayout.Line> lines = RichTextLayout.layout(text,
+                limit);
+            assertThat(lines).allSatisfy(line ->
+                assertThat(line.getWidth()).isLessThanOrEqualTo(limit));
+            assertThat(lines).extracting(RichTextLayout.Line::getWidth)
+                .containsOnly(lines.get(0).getWidth());
+        }
+        assertThat(RichTextLayout.layout(text, 20))
+            .extracting(RichTextTest::cellsToString)
+            .contains("\u2502 short \u2502 a much   \u2502");
+    }
+
+    @Test
+    void testTableRunsAreDistinctAndKeepBorderAttributes() {
+        RichText.Table table = RichText.Table.builder().row("a").build();
+        CellAttributes border = CellAttributes.builder().bold(true).build();
+        RichText text = RichText.builder()
+            .table(table, border).table(table, border).build();
+
+        assertThat(text.getRuns()).hasSize(2);
+        assertThat(text.isEmpty()).isFalse();
+        assertThat(text.getRuns().get(0).getTable()).isEqualTo(
+            RichText.Table.builder().row("a").build());
+        assertThat(RichText.builder().appendRichText(text).build())
+            .isEqualTo(text);
+        assertTrue(RichTextLayout.layout(text, 80).get(0).getCells()
+            .get(0).isBold());
+    }
+
+    // -----------------------------------------------------------------------
     // equals / hashCode
     // -----------------------------------------------------------------------
 

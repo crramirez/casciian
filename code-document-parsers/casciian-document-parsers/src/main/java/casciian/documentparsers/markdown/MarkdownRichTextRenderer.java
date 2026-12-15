@@ -65,9 +65,10 @@ import java.util.regex.Pattern;
 /**
  * Converts a commonmark-java AST into a {@link RichText}.  Block structure is
  * expressed with line feeds and line prefixes (list indentation, block quote
- * bars), inline styles with {@link CellAttributes}, and images with
+ * bars), inline styles with {@link CellAttributes}, images with
  * {@link RichText.Builder#image(String, String, CellAttributes)} runs whose
- * paths are resolved against the document's base directory.
+ * paths are resolved against the document's base directory, and tables with
+ * {@link RichText.Table} blocks laid out for the display width.
  */
 final class MarkdownRichTextRenderer extends AbstractVisitor {
 
@@ -829,14 +830,16 @@ final class MarkdownRichTextRenderer extends AbstractVisitor {
     // ------------------------------------------------------------------------
 
     /**
-     * Render a GFM table with box-drawing borders.
+     * Render a GFM table as a {@link RichText.Table} block.  Borders,
+     * column widths and cell wrapping are left to the layout, which knows
+     * the display width.
      *
      * @param table the table block
      */
     private void renderTable(final TableBlock table) {
-        List<List<TableCell>> rows = new ArrayList<>();
-        List<List<RichText>> contents = new ArrayList<>();
+        RichText.Table.Builder builder = RichText.Table.builder();
         int headerRows = 0;
+        boolean anyRow = false;
         for (Node section = table.getFirstChild(); section != null;
              section = section.getNext()) {
             for (Node row = section.getFirstChild(); row != null;
@@ -844,82 +847,65 @@ final class MarkdownRichTextRenderer extends AbstractVisitor {
                 if (!(row instanceof TableRow)) {
                     continue;
                 }
-                List<TableCell> cells = new ArrayList<>();
                 List<RichText> texts = new ArrayList<>();
+                boolean header = false;
                 for (Node cell = row.getFirstChild(); cell != null;
                      cell = cell.getNext()) {
                     if (cell instanceof TableCell tableCell) {
-                        cells.add(tableCell);
+                        builder.alignment(texts.size(),
+                            alignment(tableCell.getAlignment()));
+                        header = tableCell.isHeader();
                         texts.add(renderCell(tableCell));
                     }
                 }
-                if (!cells.isEmpty() && cells.get(0).isHeader()) {
+                if (texts.isEmpty()) {
+                    continue;
+                }
+                if (header) {
                     headerRows++;
                 }
-                rows.add(cells);
-                contents.add(texts);
+                builder.row(texts);
+                anyRow = true;
             }
         }
-        int columns = 0;
-        for (List<TableCell> row : rows) {
-            columns = Math.max(columns, row.size());
-        }
-        if (columns == 0) {
+        if (!anyRow) {
             return;
         }
-        int[] widths = new int[columns];
-        for (List<RichText> row : contents) {
-            for (int c = 0; c < row.size(); c++) {
-                widths[c] = Math.max(widths[c],
-                    StringUtils.width(row.get(c).getPlainText()));
-            }
-        }
+        builder.headerRows(headerRows);
 
         CellAttributes border = new CellAttributes(styles.getLast());
         foreColor(border, Color.CYAN);
-        borderLine("\u250c", "\u252c", "\u2510", widths, border);
-        for (int r = 0; r < rows.size(); r++) {
-            newline();
-            text("\u2502", border);
-            for (int c = 0; c < columns; c++) {
-                RichText cell = c < contents.get(r).size()
-                    ? contents.get(r).get(c) : RichText.builder().build();
-                TableCell.Alignment alignment = c < rows.get(r).size()
-                    ? rows.get(r).get(c).getAlignment() : null;
-                int space = widths[c] - StringUtils.width(cell.getPlainText());
-                int left = alignment == TableCell.Alignment.RIGHT ? space
-                    : alignment == TableCell.Alignment.CENTER ? space / 2 : 0;
-                text(" " + " ".repeat(left), styles.getLast());
-                for (RichText.Run run : cell.getRuns()) {
-                    text(run.getText(), run.getAttributes());
-                }
-                text(" ".repeat(space - left) + " ", styles.getLast());
-                text("\u2502", border);
-            }
-            if (r == headerRows - 1 && r < rows.size() - 1) {
-                newline();
-                borderLine("\u251c", "\u253c", "\u2524", widths, border);
+        // Line prefixes (list indentation, quote bars) become the table's
+        // left margin, which the layout repeats on every row.
+        flushPending();
+        if (lineStart) {
+            for (Prefix prefix : prefixes) {
+                appendOutput(prefix.text(), prefix.attributes());
             }
         }
-        newline();
-        borderLine("\u2514", "\u2534", "\u2518", widths, border);
+        flushText();
+        out.table(builder.build(), border);
+        anyOutput = true;
+        lineStart = true;
+        afterImage = true;
     }
 
     /**
-     * Render one horizontal table border.
+     * Map a GFM cell alignment to a table column alignment.
+     *
+     * @param alignment the GFM alignment, or null
+     * @return the column alignment
      */
-    private void borderLine(final String left, final String middle,
-        final String right, final int[] widths, final CellAttributes attr) {
+    private static RichText.Table.Alignment alignment(
+        final TableCell.Alignment alignment) {
 
-        StringBuilder sb = new StringBuilder(left);
-        for (int c = 0; c < widths.length; c++) {
-            if (c > 0) {
-                sb.append(middle);
-            }
-            sb.append("\u2500".repeat(widths[c] + 2));
+        if (alignment == TableCell.Alignment.RIGHT) {
+            return RichText.Table.Alignment.RIGHT;
         }
-        sb.append(right);
-        text(sb.toString(), attr);
+        if (alignment == TableCell.Alignment.CENTER) {
+            return RichText.Table.Alignment.CENTER;
+        }
+        return RichText.Table.Alignment.LEFT;
     }
 
     /**
