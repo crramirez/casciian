@@ -876,8 +876,13 @@ final class MarkdownRichTextRenderer extends AbstractVisitor {
         CellAttributes border = new CellAttributes(styles.getLast());
         foreColor(border, Color.CYAN);
         // Line prefixes (list indentation, quote bars) become the table's
-        // left margin, which the layout repeats on every row.
+        // left margin, which the layout repeats on every row.  Anything else
+        // already on the line (e.g. a list marker) ends its own line so it
+        // is not repeated.
         flushPending();
+        if (!lineStart) {
+            newline();
+        }
         if (lineStart) {
             for (Prefix prefix : prefixes) {
                 appendOutput(prefix.text(), prefix.attributes());

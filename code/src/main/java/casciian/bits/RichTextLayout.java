@@ -212,9 +212,16 @@ public final class RichTextLayout {
                 continue;
             }
             if (run.isTable()) {
+                source += (int) run.getText().chars()
+                    .filter(c -> c == '\n').count();
                 if (run.getTable().getColumnCount() == 0) {
+                    // Nothing to draw; absorb the block's line feed only if
+                    // it would otherwise leave a blank row.
+                    skipImageNewline = currentLine.isEmpty();
                     continue;
                 }
+                int tableSource = source - (int) run.getText().chars()
+                    .filter(c -> c == '\n').count();
                 List<Cell> margin = currentLine;
                 List<List<Cell>> tableRows = new ArrayList<>();
                 List<Integer> tableSources = new ArrayList<>();
@@ -223,10 +230,9 @@ public final class RichTextLayout {
                 for (int r = 0; r < tableRows.size(); r++) {
                     List<Cell> row = new ArrayList<>(margin);
                     row.addAll(tableRows.get(r));
-                    lines.add(new Line(row, source + tableSources.get(r)));
+                    lines.add(new Line(row,
+                        tableSource + tableSources.get(r)));
                 }
-                source += (int) run.getText().chars()
-                    .filter(c -> c == '\n').count();
                 currentLine = new ArrayList<>();
                 col = 0;
                 afterImage = true;

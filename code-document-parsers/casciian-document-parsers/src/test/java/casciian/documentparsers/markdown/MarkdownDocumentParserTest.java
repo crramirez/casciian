@@ -243,6 +243,23 @@ class MarkdownDocumentParserTest {
     }
 
     @Test
+    void tablesStartingAListItemDoNotRepeatTheMarker() {
+        RichText text = parser.parse("""
+            - | q |
+              |---|
+              | 1 |
+            """, null);
+
+        assertThat(lines(text)).containsExactly(
+            "\u2022 ",
+            "  \u250c\u2500\u2500\u2500\u2510",
+            "  \u2502 q \u2502",
+            "  \u251c\u2500\u2500\u2500\u2524",
+            "  \u2502 1 \u2502",
+            "  \u2514\u2500\u2500\u2500\u2518");
+    }
+
+    @Test
     void imagesAreResolvedAgainstTheBaseDirectory() {
         Path base = tempDir.toAbsolutePath();
         RichText text = parser.parse("Intro\n\n"

@@ -340,6 +340,23 @@ class RichTextTest {
     }
 
     @Test
+    void testTableWithoutColumnsKeepsSourceLines() {
+        RichText.Table table = RichText.Table.builder()
+            .row(List.<RichText>of()).row(List.<RichText>of())
+            .row(List.<RichText>of()).build();
+        RichText text = RichText.builder()
+            .append("a\n").table(table).append("\nz").build();
+
+        List<RichTextLayout.Line> lines = RichTextLayout.layout(text, 80);
+
+        assertThat(lines).extracting(RichTextTest::cellsToString)
+            .containsExactly("a", "z");
+        assertThat(lines).extracting(RichTextLayout.Line::getSourceLine)
+            .containsExactly(0, 4);
+        assertThat(text.getPlainText()).isEqualTo("a\n\n\n\nz");
+    }
+
+    @Test
     void testTableColumnsShrinkAndWrapToTheAvailableWidth() {
         RichText.Table table = RichText.Table.builder()
             .row("short", "a much longer cell that has to wrap")

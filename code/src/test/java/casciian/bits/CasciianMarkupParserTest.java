@@ -506,6 +506,17 @@ class CasciianMarkupParserTest {
     }
 
     @Test
+    void testEscapedBracketsBetweenTableCellsAreIgnored() {
+        RichText text = CasciianMarkupParser.parse("[table][row][cell]a[/][/]"
+            + " [[row] [[cell]q [row][cell]b[/][/][/]after");
+
+        assertThat(text.getRuns().get(0).getTable().getRows())
+            .extracting(row -> row.get(0).getPlainText())
+            .containsExactly("a", "b");
+        assertThat(text.getPlainText()).isEqualTo("a\nbafter");
+    }
+
+    @Test
     void testTableRoundTrip() {
         RichText.Table table = RichText.Table.builder()
             .headerRows(1)

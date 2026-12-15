@@ -504,7 +504,11 @@ public final class CasciianMarkupParser {
         CellAttributes rowAttr = base;
         int i = 0;
         while (i < body.length()) {
-            if (body.startsWith("[[", i) || body.charAt(i) != '[') {
+            if (body.startsWith("[[", i)) {
+                i += 2;
+                continue;
+            }
+            if (body.charAt(i) != '[') {
                 i++;
                 continue;
             }
