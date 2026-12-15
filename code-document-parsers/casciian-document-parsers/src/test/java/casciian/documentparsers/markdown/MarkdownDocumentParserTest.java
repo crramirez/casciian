@@ -19,6 +19,7 @@ import casciian.bits.Cell;
 import casciian.bits.CellAttributes;
 import casciian.bits.RichText;
 import casciian.bits.RichTextLayout;
+import casciian.bits.StringUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -192,6 +193,24 @@ class MarkdownDocumentParserTest {
                 + "\u2500\u2500\u2500\u2500\u2500\u2518");
         assertThat(attributesOf(text, "Name").isBold()).isTrue();
         assertThat(attributesOf(text, "apple").isBold()).isFalse();
+    }
+
+    @Test
+    void wideTablesAreCappedAndCellContentIsTruncated() {
+        String markdown = """
+            | Name | Qty |
+            | --- | ---: |
+            | %s | 12 |
+            """.formatted("A".repeat(120));
+
+        List<String> renderedLines = lines(parser.parse(markdown, null));
+
+        assertThat(renderedLines)
+            .allSatisfy(line ->
+                assertThat(StringUtils.width(line)).isLessThanOrEqualTo(80));
+        assertThat(renderedLines)
+            .anySatisfy(line -> assertThat(line).contains("A".repeat(69)
+                + "\u2026"));
     }
 
     @Test

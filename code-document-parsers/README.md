@@ -48,6 +48,8 @@ What's in here?
       **images** are supported. Local images are resolved against the
       document's directory and displayed through the
       `ImageDecoderRegistry`; remote images fall back to their alt text.
+      Rendered tables are limited to 80 columns, with oversized cell text
+      truncated using an ellipsis.
 * **`demo`** — a small Markdown viewer TUI. It opens a bundled sample
   (with PNG images, decoded by the
   [image decoders add-on](../code-image-decoders/README.md)), lets the user

@@ -17,6 +17,7 @@ package casciian.documentparsers.markdown;
 
 import casciian.bits.CellAttributes;
 import casciian.bits.Color;
+import casciian.bits.ComplexCell;
 import casciian.bits.RichText;
 import casciian.bits.StringUtils;
 import org.commonmark.ext.gfm.strikethrough.Strikethrough;
@@ -75,6 +76,11 @@ final class MarkdownRichTextRenderer extends AbstractVisitor {
      * Width of a thematic break, in columns.
      */
     private static final int RULE_WIDTH = 40;
+
+    /**
+     * Maximum width of a rendered table, in columns.
+     */
+    private static final int TABLE_WIDTH = 80;
 
     /**
      * Bullet glyphs, cycled by list nesting depth.
@@ -874,19 +880,23 @@ final class MarkdownRichTextRenderer extends AbstractVisitor {
                     StringUtils.width(row.get(c).getPlainText()));
             }
         }
+        int contentWidth = Math.max(0, TABLE_WIDTH - (3 * columns + 1));
+        int[] fittedWidths = fitColumnWidths(widths, contentWidth);
 
         CellAttributes border = new CellAttributes(styles.getLast());
         foreColor(border, Color.CYAN);
-        borderLine("\u250c", "\u252c", "\u2510", widths, border);
+        borderLine("\u250c", "\u252c", "\u2510", fittedWidths, border);
         for (int r = 0; r < rows.size(); r++) {
             newline();
             text("\u2502", border);
             for (int c = 0; c < columns; c++) {
                 RichText cell = c < contents.get(r).size()
-                    ? contents.get(r).get(c) : RichText.builder().build();
+                    ? truncateCell(contents.get(r).get(c), fittedWidths[c])
+                    : RichText.builder().build();
                 TableCell.Alignment alignment = c < rows.get(r).size()
                     ? rows.get(r).get(c).getAlignment() : null;
-                int space = widths[c] - StringUtils.width(cell.getPlainText());
+                int space = fittedWidths[c]
+                    - StringUtils.width(cell.getPlainText());
                 int left = alignment == TableCell.Alignment.RIGHT ? space
                     : alignment == TableCell.Alignment.CENTER ? space / 2 : 0;
                 text(" " + " ".repeat(left), styles.getLast());
@@ -898,11 +908,80 @@ final class MarkdownRichTextRenderer extends AbstractVisitor {
             }
             if (r == headerRows - 1 && r < rows.size() - 1) {
                 newline();
-                borderLine("\u251c", "\u253c", "\u2524", widths, border);
+                borderLine("\u251c", "\u253c", "\u2524", fittedWidths,
+                    border);
             }
         }
         newline();
-        borderLine("\u2514", "\u2534", "\u2518", widths, border);
+        borderLine("\u2514", "\u2534", "\u2518", fittedWidths, border);
+    }
+
+    /**
+     * Reduce natural column widths to fit the table's available content width.
+     *
+     * @param naturalWidths measured content widths
+     * @param contentWidth maximum combined width of all columns
+     * @return fitted column widths
+     */
+    private static int[] fitColumnWidths(final int[] naturalWidths,
+        final int contentWidth) {
+
+        int naturalTotal = 0;
+        for (int width : naturalWidths) {
+            naturalTotal += width;
+        }
+        if (naturalTotal <= contentWidth) {
+            return naturalWidths;
+        }
+
+        int[] fitted = new int[naturalWidths.length];
+        int remaining = contentWidth;
+        while (remaining > 0) {
+            boolean allocated = false;
+            for (int c = 0; c < naturalWidths.length && remaining > 0; c++) {
+                if (fitted[c] < naturalWidths[c]) {
+                    fitted[c]++;
+                    remaining--;
+                    allocated = true;
+                }
+            }
+            if (!allocated) {
+                break;
+            }
+        }
+        return fitted;
+    }
+
+    /**
+     * Truncate cell content to its allocated width, preserving run styles.
+     *
+     * @param cell the cell content
+     * @param width maximum display width
+     * @return the original or truncated cell
+     */
+    private static RichText truncateCell(final RichText cell,
+        final int width) {
+
+        if (StringUtils.width(cell.getPlainText()) <= width) {
+            return cell;
+        }
+        RichText.Builder result = RichText.builder();
+        int usedWidth = 0;
+        for (RichText.Run run : cell.getRuns()) {
+            for (ComplexCell cluster : StringUtils.toComplexCells(
+                run.getText())) {
+                int clusterWidth = cluster.getDisplayWidth();
+                if (usedWidth + clusterWidth >= width) {
+                    if (width > 0) {
+                        result.append("\u2026", run.getAttributes());
+                    }
+                    return result.build();
+                }
+                result.append(cluster.toString(), run.getAttributes());
+                usedWidth += clusterWidth;
+            }
+        }
+        return result.build();
     }
 
     /**
