@@ -212,16 +212,23 @@ public final class RichTextLayout {
                 continue;
             }
             if (run.isTable()) {
-                source += (int) run.getText().chars()
+                int tableLineFeeds = (int) run.getText().chars()
                     .filter(c -> c == '\n').count();
                 if (run.getTable().getColumnCount() == 0) {
+                    if (tableLineFeeds > 0 && !currentLine.isEmpty()) {
+                        lines.add(new Line(currentLine, source));
+                        currentLine = new ArrayList<>();
+                        col = 0;
+                        pendingTabBoundary = false;
+                    }
+                    source += tableLineFeeds;
                     // Nothing to draw; absorb the block's line feed only if
                     // it would otherwise leave a blank row.
                     skipImageNewline = currentLine.isEmpty();
                     continue;
                 }
-                int tableSource = source - (int) run.getText().chars()
-                    .filter(c -> c == '\n').count();
+                source += tableLineFeeds;
+                int tableSource = source - tableLineFeeds;
                 List<Cell> margin = currentLine;
                 List<List<Cell>> tableRows = new ArrayList<>();
                 List<Integer> tableSources = new ArrayList<>();
@@ -360,22 +367,26 @@ public final class RichTextLayout {
         List<List<RichText>> cells = table.getRows();
         int[] natural = new int[columns];
         int[] minimum = new int[columns];
+        int[] structuralMinimum = new int[columns];
         for (List<RichText> row : cells) {
             for (int c = 0; c < row.size(); c++) {
-                for (Line line : layout(row.get(c), UNBOUNDED, false,
-                        r -> null)) {
-                    natural[c] = Math.max(natural[c], line.getWidth());
-                }
+                ContentMetrics metrics = measureContent(row.get(c));
+                natural[c] = Math.max(natural[c], metrics.naturalWidth());
                 minimum[c] = Math.max(minimum[c],
                     longestWord(row.get(c).getPlainText()));
+                structuralMinimum[c] = Math.max(structuralMinimum[c],
+                    metrics.structuralMinimum());
             }
         }
         for (int c = 0; c < columns; c++) {
             natural[c] = Math.max(1, natural[c]);
             minimum[c] = Math.max(1, Math.min(minimum[c], natural[c]));
+            structuralMinimum[c] = Math.max(1,
+                Math.min(structuralMinimum[c], natural[c]));
         }
         int available = Math.max(columns, width - 3 * columns - 1);
-        int[] widths = columnWidths(natural, minimum, available);
+        int[] widths = columnWidths(natural, minimum, structuralMinimum,
+            available);
 
         rows.add(rule('\u250c', '\u252c', '\u2510', widths, border));
         sources.add(0);
@@ -422,29 +433,130 @@ public final class RichTextLayout {
         sources.add(Math.max(0, cells.size() - 1));
     }
 
+    private record ContentMetrics(int naturalWidth, int structuralMinimum,
+            int lastLineWidth) {
+    }
+
+    private record TableMetrics(int naturalWidth, int structuralMinimum) {
+    }
+
+    /**
+     * Measure cell content without rendering nested table blocks. This keeps
+     * table sizing linear in the number of nested table cells.
+     */
+    private static ContentMetrics measureContent(final RichText content) {
+        int natural = 0;
+        int structural = 0;
+        RichText.Builder segment = RichText.builder();
+        for (RichText.Run run : content.getRuns()) {
+            if (!run.isTable()) {
+                if (run.isImage()) {
+                    segment.image(run.getImagePath(), run.getText(),
+                        run.attributes());
+                } else {
+                    segment.append(run.getText(), run.attributes());
+                }
+                continue;
+            }
+            if (run.getTable().getColumnCount() == 0) {
+                continue;
+            }
+
+            ContentMetrics prefix = measureTextSegment(segment.build());
+            TableMetrics nested = measureTable(run.getTable());
+            natural = Math.max(natural, prefix.naturalWidth());
+            natural = Math.max(natural,
+                prefix.lastLineWidth() + nested.naturalWidth());
+            structural = Math.max(structural,
+                prefix.lastLineWidth() + nested.structuralMinimum());
+            segment = RichText.builder();
+        }
+
+        ContentMetrics suffix = measureTextSegment(segment.build());
+        natural = Math.max(natural, suffix.naturalWidth());
+        return new ContentMetrics(natural, structural,
+            suffix.lastLineWidth());
+    }
+
+    /**
+     * Measure a segment containing text and image runs but no tables.
+     */
+    private static ContentMetrics measureTextSegment(final RichText segment) {
+        List<Line> lines = layout(segment, UNBOUNDED, false, run -> null);
+        int natural = 0;
+        for (Line line : lines) {
+            natural = Math.max(natural, line.getWidth());
+        }
+        int lastLine = lines.isEmpty() ? 0
+            : lines.getLast().getWidth();
+        return new ContentMetrics(natural, 0, lastLine);
+    }
+
+    /**
+     * Measure the natural and structural minimum widths of a table without
+     * laying out any of its cells.
+     */
+    private static TableMetrics measureTable(final RichText.Table table) {
+        int columns = table.getColumnCount();
+        if (columns == 0) {
+            return new TableMetrics(0, 0);
+        }
+
+        int[] natural = new int[columns];
+        int[] structural = new int[columns];
+        for (List<RichText> row : table.getRows()) {
+            for (int c = 0; c < row.size(); c++) {
+                ContentMetrics metrics = measureContent(row.get(c));
+                natural[c] = Math.max(natural[c], metrics.naturalWidth());
+                structural[c] = Math.max(structural[c],
+                    metrics.structuralMinimum());
+            }
+        }
+        for (int c = 0; c < columns; c++) {
+            natural[c] = Math.max(1, natural[c]);
+            structural[c] = Math.max(1, structural[c]);
+        }
+        return new TableMetrics(tableWidth(natural), tableWidth(structural));
+    }
+
+    private static int tableWidth(final int[] columns) {
+        return sum(columns) + 3 * columns.length + 1;
+    }
+
     /**
      * Choose column content widths that sum to at most {@code available}
      * (unless every column is already one cell wide).  Natural widths are
-     * kept when they fit; otherwise columns shrink towards their minimum
-     * (longest word) width, and below that, towards one cell, sharing the
-     * space in proportion to what each column needs.
+     * kept when they fit; otherwise nested-table structural minimums are
+     * preserved before shrinking towards longest words and then one cell.
      *
      * @param natural unwrapped content width of each column
      * @param minimum longest-word width of each column
+     * @param structuralMinimum minimum width required by nested tables
      * @param available the width available for content
      * @return the content width of each column
      */
     private static int[] columnWidths(final int[] natural,
-            final int[] minimum, final int available) {
+            final int[] minimum, final int[] structuralMinimum,
+            final int available) {
         if (sum(natural) <= available) {
             return natural.clone();
         }
-        if (sum(minimum) <= available) {
-            return grow(minimum, natural, available - sum(minimum));
+        int[] combinedMinimum = new int[natural.length];
+        for (int c = 0; c < natural.length; c++) {
+            combinedMinimum[c] = Math.max(minimum[c],
+                structuralMinimum[c]);
+        }
+        if (sum(combinedMinimum) <= available) {
+            return grow(combinedMinimum, natural,
+                available - sum(combinedMinimum));
+        }
+        if (sum(structuralMinimum) <= available) {
+            return grow(structuralMinimum, combinedMinimum,
+                available - sum(structuralMinimum));
         }
         int[] ones = new int[natural.length];
         java.util.Arrays.fill(ones, 1);
-        return grow(ones, minimum, available - natural.length);
+        return grow(ones, structuralMinimum, available - natural.length);
     }
 
     /**

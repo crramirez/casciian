@@ -357,6 +357,21 @@ class RichTextTest {
     }
 
     @Test
+    void testEmptyTableFlushesBufferedTextBeforeAdvancingSourceLine() {
+        RichText.Table table = RichText.Table.builder()
+            .row(List.<RichText>of()).row(List.<RichText>of()).build();
+        RichText text = RichText.builder().append("prefix").table(table)
+            .append("\nafter").build();
+
+        List<RichTextLayout.Line> lines = RichTextLayout.layout(text, 80);
+
+        assertThat(lines).extracting(RichTextTest::cellsToString)
+            .containsExactly("prefix", "after");
+        assertThat(lines).extracting(RichTextLayout.Line::getSourceLine)
+            .containsExactly(0, 2);
+    }
+
+    @Test
     void testTableColumnsShrinkAndWrapToTheAvailableWidth() {
         RichText.Table table = RichText.Table.builder()
             .row("short", "a much longer cell that has to wrap")
@@ -376,6 +391,40 @@ class RichTextTest {
         assertThat(RichTextLayout.layout(text, 20))
             .extracting(RichTextTest::cellsToString)
             .contains("\u2502 short \u2502 a much   \u2502");
+    }
+
+    @Test
+    void testNestedTableStructuralMinimumIsPreservedWhenShrinking() {
+        RichText nestedCell = RichText.builder().table(
+            RichText.Table.builder().row("x").build()).build();
+        RichText.Table table = RichText.Table.builder()
+            .row(nestedCell, RichText.builder().append("xxxxx").build())
+            .build();
+
+        List<RichTextLayout.Line> lines = RichTextLayout.layout(
+            RichText.builder().table(table).build(), 13);
+
+        assertThat(lines).allSatisfy(line ->
+            assertThat(line.getWidth()).isLessThanOrEqualTo(13));
+        assertThat(lines).extracting(RichTextTest::cellsToString)
+            .anyMatch(line -> line.contains("\u250c\u2500\u2500\u2500\u2510"));
+    }
+
+    @Test
+    void testNestedTableSizingHandlesDeepNesting() {
+        RichText nestedCell = RichText.builder().append("x").build();
+        for (int i = 0; i < 24; i++) {
+            nestedCell = RichText.builder().table(
+                RichText.Table.builder().row(nestedCell).build()).build();
+        }
+        RichText text = RichText.builder().table(
+            RichText.Table.builder().row(nestedCell).build()).build();
+
+        List<RichTextLayout.Line> lines = RichTextLayout.layout(text, 128);
+
+        assertThat(lines).isNotEmpty();
+        assertThat(lines).allSatisfy(line ->
+            assertThat(line.getWidth()).isLessThanOrEqualTo(128));
     }
 
     @Test
