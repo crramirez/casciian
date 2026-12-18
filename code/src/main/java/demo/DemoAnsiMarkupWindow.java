@@ -57,6 +57,20 @@ public class DemoAnsiMarkupWindow extends TWindow {
     // ------------------------------------------------------------------------
 
     /**
+     * A table written in Casciian markup.  ANSI text has no tables, so this
+     * is added to the converted markup to show how tables reflow with the
+     * viewer width.
+     */
+    private static final String TABLE_DEMO = """
+        Tables:
+          [table header=1 align="l,c,l" fg=cyan][row bold][cell]Feature[/][cell]Status[/][cell]Notes[/][/]
+        [row][cell]Word wrap[/][cell][fg=green]done[/][/][cell]Cells wrap when the viewer is narrow[/][/]
+        [row][cell]Alignment[/][cell][fg=yellow]per column[/][/][cell]align="l,c,r" sets left, center or right[/][/]
+        [row][cell][italic]Styles[/][/][cell][bg=blue] any [/][/][cell]Rows and cells take style tokens[/][/][/]
+
+        """;
+
+    /**
      * The split pane holding the editor and the viewer.
      */
     private final TSplitPane splitPane;
@@ -122,6 +136,10 @@ public class DemoAnsiMarkupWindow extends TWindow {
 
         lastMarkup = CasciianMarkupParser.toMarkup(
             AnsiParser.toRichText(ansiText));
+        int notes = lastMarkup.indexOf("\nNotes:");
+        lastMarkup = notes < 0 ? lastMarkup + "\n" + TABLE_DEMO
+            : lastMarkup.substring(0, notes + 1) + TABLE_DEMO
+                + lastMarkup.substring(notes + 1);
 
         splitPane = new TSplitPane(this, 0, 0, getWidth() - 2,
             getHeight() - 2, true);
