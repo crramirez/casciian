@@ -487,8 +487,21 @@ public final class RichTextLayout {
         for (Line line : lines) {
             natural = Math.max(natural, line.getWidth());
         }
-        int lastLine = lines.isEmpty() ? 0
-            : lines.getLast().getWidth();
+        RichText.Builder trailingText = RichText.builder();
+        boolean afterImage = false;
+        for (RichText.Run run : segment.getRuns()) {
+            if (run.isImage()) {
+                trailingText = RichText.builder();
+                afterImage = true;
+            } else if (afterImage) {
+                trailingText.append(run.getText(), run.attributes());
+            }
+        }
+        List<Line> trailingLines = afterImage
+            ? layout(trailingText.build(), UNBOUNDED, false, run -> null)
+            : lines;
+        int lastLine = trailingLines.isEmpty() ? 0
+            : trailingLines.getLast().getWidth();
         return new ContentMetrics(natural, 0, lastLine);
     }
 

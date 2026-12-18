@@ -411,6 +411,24 @@ class RichTextTest {
     }
 
     @Test
+    void testImageAlternativeTextDoesNotAddToNestedTableWidth() {
+        RichText firstCell = RichText.builder().image("image", "x")
+            .append("\n").table(
+                RichText.Table.builder().row("x").build()).build();
+        RichText secondCell = RichText.builder()
+            .image("image", "x".repeat(100)).append("\n").table(
+                RichText.Table.builder().row("x").build()).build();
+        RichText text = RichText.builder().table(
+            RichText.Table.builder().row(firstCell, secondCell).build())
+            .build();
+
+        List<RichTextLayout.Line> lines = RichTextLayout.layout(text, 17);
+
+        assertThat(lines).allSatisfy(line ->
+            assertThat(line.getWidth()).isLessThanOrEqualTo(17));
+    }
+
+    @Test
     void testNestedTableSizingHandlesDeepNesting() {
         RichText nestedCell = RichText.builder().append("x").build();
         for (int i = 0; i < 24; i++) {
