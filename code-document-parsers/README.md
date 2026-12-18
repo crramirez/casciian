@@ -48,6 +48,9 @@ What's in here?
       **images** are supported. Local images are resolved against the
       document's directory and displayed through the
       `ImageDecoderRegistry`; remote images fall back to their alt text.
+      Tables become `RichText.Table` blocks, which `TTextAnsi` lays out
+      for the current width (shrinking columns and wrapping cells as
+      needed).
 * **`demo`** — a small Markdown viewer TUI. It opens a bundled sample
   (with PNG images, decoded by the
   [image decoders add-on](../code-image-decoders/README.md)), lets the user

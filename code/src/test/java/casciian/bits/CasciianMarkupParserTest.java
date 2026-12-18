@@ -466,6 +466,78 @@ class CasciianMarkupParserTest {
     }
 
     // -----------------------------------------------------------------------
+    // Tables
+    // -----------------------------------------------------------------------
+
+    @Test
+    void testParseTable() {
+        RichText text = CasciianMarkupParser.parse("""
+            before
+            [table header=1 align="l,right" fg=cyan]
+              [row bold][cell]Name[/][cell italic]Qty[/][/]
+              [row][cell][[x] [image="a]b.png"]alt[[[/] done[/][cell]3[/][/]
+            [/table]
+            after""");
+
+        assertThat(text.getRuns()).extracting(RichText.Run::isTable)
+            .containsExactly(false, true, false);
+        RichText.Run run = text.getRuns().get(1);
+        assertThat(run.getAttributes().getForeColor()).isEqualTo(Color.CYAN);
+        RichText.Table table = run.getTable();
+        assertThat(table.getHeaderRows()).isEqualTo(1);
+        assertThat(table.getAlignment(0))
+            .isEqualTo(RichText.Table.Alignment.LEFT);
+        assertThat(table.getAlignment(1))
+            .isEqualTo(RichText.Table.Alignment.RIGHT);
+        List<List<RichText>> rows = table.getRows();
+        assertThat(rows).hasSize(2);
+        RichText qty = rows.get(0).get(1);
+        assertTrue(qty.getRuns().get(0).getAttributes().isBold());
+        assertTrue(qty.getRuns().get(0).getAttributes().isItalic());
+        assertTrue(qty.getRuns().get(0).getAttributes().isDefaultColor(true));
+        RichText cell = rows.get(1).get(0);
+        assertThat(cell.getRuns()).extracting(RichText.Run::getImagePath)
+            .containsExactly(null, "a]b.png", null);
+        assertThat(cell.getPlainText()).isEqualTo("[x] alt[ done");
+        assertThat(text.getRuns().get(2).getText()).isEqualTo("\nafter");
+        assertThat(RichTextLayout.layout(text, 80))
+            .extracting(line -> line.getCells().size())
+            .containsExactly(6, 15, 15, 15, 15, 15, 15, 15, 5);
+    }
+
+    @Test
+    void testEscapedBracketsBetweenTableCellsAreIgnored() {
+        RichText text = CasciianMarkupParser.parse("[table][row][cell]a[/][/]"
+            + " [[row] [[cell]q [row][cell]b[/][/][/]after");
+
+        assertThat(text.getRuns().get(0).getTable().getRows())
+            .extracting(row -> row.get(0).getPlainText())
+            .containsExactly("a", "b");
+        assertThat(text.getPlainText()).isEqualTo("a\nbafter");
+    }
+
+    @Test
+    void testTableRoundTrip() {
+        RichText.Table table = RichText.Table.builder()
+            .headerRows(1)
+            .alignment(1, RichText.Table.Alignment.CENTER)
+            .row(CasciianMarkupParser.parse("[bold]A[/]"),
+                CasciianMarkupParser.parse("B [[1]\nline"))
+            .row(RichText.builder().build(),
+                CasciianMarkupParser.parse("[image=\"x.png\"]x[/]"))
+            .row("only")
+            .build();
+        RichText text = RichText.builder()
+            .append("x\n")
+            .table(table, CellAttributes.builder().foreColorRGB(0x102030)
+                .build())
+            .append("\ny")
+            .build();
+
+        assertMarkupRoundTrip(text);
+    }
+
+    // -----------------------------------------------------------------------
     // Layout integration
     // -----------------------------------------------------------------------
 

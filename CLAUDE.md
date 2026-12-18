@@ -63,6 +63,8 @@ Precedence when emitting SGR: palette index > RGB > named color. Setting one rep
 
 `AnsiParser` parses ANSI SGR escape sequences into a `Cell` grid (used for rendering pre-formatted ANSI text, not for full terminal emulation).
 
+`RichText` runs are text, block images, or block `RichText.Table`s (cells are `RichText`; column alignment and header rows only). `RichTextLayout` draws table borders and sizes columns for the available width (natural width, else shrink toward longest word and word-wrap); text already on the line becomes a margin repeated on every table row. Casciian markup spells tables `[table header=N align="l,r"][row][cell]…[/][/][/]`.
+
 ### Event model
 
 All input is routed as `TInputEvent` subclasses (`TKeypressEvent`, `TMouseEvent`, `TMenuEvent`, `TResizeEvent`, `TCommandEvent`). `TApplication` dispatches events down the active widget tree. Commands (`TCommand`) are integer constants used for menu actions and inter-widget communication.

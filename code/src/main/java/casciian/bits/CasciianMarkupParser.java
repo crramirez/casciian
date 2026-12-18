@@ -74,6 +74,30 @@ import java.util.Locale;
  *       escape it); images are loaded only when displayed. Styling on the tag
  *       or its enclosing scope applies to alternative text.</li>
  * </ul>
+ *
+ * <p>Tables are standalone blocks built from {@code [table]}, {@code [row]}
+ * and {@code [cell]} tags.  Cell bodies are markup; text between cells and
+ * rows (such as line feeds used for readability) is ignored.  Column widths,
+ * cell wrapping and borders are computed by {@link RichTextLayout} for the
+ * available width.</p>
+ *
+ * <pre>
+ * [table header=1 align="left,right" fg=cyan]
+ * [row bold][cell]Name[/][cell]Qty[/][/]
+ * [row][cell]apple[/][cell]3[/][/]
+ * [/table]
+ * </pre>
+ *
+ * <ul>
+ *   <li>{@code header=<n>} marks the first {@code n} rows as header rows,
+ *       separated from the body by a rule.</li>
+ *   <li>{@code align="<a>,<a>,..."} sets column alignments, one per column:
+ *       {@code left} ({@code l}), {@code center} ({@code c}) or
+ *       {@code right} ({@code r}).</li>
+ *   <li>Style tokens on {@code [table]} apply to the borders and cell
+ *       padding.  Cell content inherits the enclosing scope plus the style
+ *       tokens of its {@code [row]} and {@code [cell]} tags.</li>
+ * </ul>
  */
 public final class CasciianMarkupParser {
 
@@ -90,14 +114,27 @@ public final class CasciianMarkupParser {
      * @return the parsed RichText (never null; empty when markup is null/empty)
      */
     public static RichText parse(final String markup) {
+        return parse(markup, RichText.defaultAttributes());
+    }
+
+    /**
+     * Parse markup starting from the given base style.
+     *
+     * @param markup the markup text (may be null)
+     * @param base the style of the bottom scope
+     * @return the parsed RichText
+     */
+    private static RichText parse(final String markup,
+        final CellAttributes base) {
+
         RichText.Builder builder = RichText.builder();
         if (markup == null || markup.isEmpty()) {
             return builder.build();
         }
 
-        // Scope stack.  The bottom entry is the default style.
+        // Scope stack.  The bottom entry is the base style.
         Deque<CellAttributes> scopes = new ArrayDeque<>();
-        scopes.push(RichText.defaultAttributes());
+        scopes.push(base);
 
         StringBuilder run = new StringBuilder();
         int i = 0;
@@ -126,29 +163,18 @@ public final class CasciianMarkupParser {
                     }
                 } else {
                     CellAttributes attr = parseTag(body, scopes.peek());
-                    String imagePath = null;
-                    for (String token : tokenize(body)) {
-                        int eq = token.indexOf('=');
-                        if (eq >= 0 && token.substring(0, eq)
-                                .equalsIgnoreCase("image")) {
-                            imagePath = unquote(token.substring(eq + 1));
-                        }
+                    if (hasFlag(body, "table")) {
+                        int end = findScopeEnd(markup, close + 1);
+                        builder.table(parseTable(body,
+                            markup.substring(close + 1, end), scopes.peek()),
+                            attr);
+                        i = end < len ? findClose(markup, end + 1) + 1 : len;
+                        continue;
                     }
+                    String imagePath = imagePath(body);
                     if (imagePath != null) {
                         StringBuilder alt = new StringBuilder();
-                        i = close + 1;
-                        while (i < len) {
-                            if (markup.startsWith("[[", i)) {
-                                alt.append('[');
-                                i += 2;
-                            } else if (markup.charAt(i) == '['
-                                    && isClosingTag(markup, i)) {
-                                i = findClose(markup, i + 1) + 1;
-                                break;
-                            } else {
-                                alt.append(markup.charAt(i++));
-                            }
-                        }
+                        i = readImageAlt(markup, close + 1, alt);
                         builder.image(imagePath, alt.toString(), attr);
                         continue;
                     }
@@ -186,68 +212,41 @@ public final class CasciianMarkupParser {
         }
         StringBuilder markup = new StringBuilder();
         for (RichText.Run run : text.getRuns()) {
-            if (!run.isImage() && run.getText().isEmpty()) {
+            if (!run.isImage() && !run.isTable() && run.getText().isEmpty()) {
                 continue;
             }
             CellAttributes attr = run.getAttributes();
             List<String> tokens = new ArrayList<>();
             if (run.isImage()) {
-                tokens.add("image=\"" + run.getImagePath()
-                    .replace("\\", "\\\\").replace("\"", "\\\"") + "\"");
+                tokens.add("image=" + quote(run.getImagePath()));
             }
-            if (attr.isBold()) {
-                tokens.add("bold");
+            if (run.isTable()) {
+                tokens.add("table");
+                RichText.Table table = run.getTable();
+                if (table.getHeaderRows() > 0) {
+                    tokens.add("header=" + table.getHeaderRows());
+                }
+                List<String> alignments = new ArrayList<>();
+                boolean aligned = false;
+                for (int c = 0; c < table.getColumnCount(); c++) {
+                    RichText.Table.Alignment alignment = table.getAlignment(c);
+                    aligned |= alignment != RichText.Table.Alignment.LEFT;
+                    alignments.add(alignment.name().toLowerCase(Locale.ROOT));
+                }
+                if (aligned) {
+                    tokens.add("align=\"" + String.join(",", alignments)
+                        + "\"");
+                }
             }
-            if (attr.isFaint()) {
-                tokens.add("faint");
-            }
-            if (attr.isItalic()) {
-                tokens.add("italic");
-            }
-            if (attr.isBlink()) {
-                tokens.add("blink");
-            }
-            if (attr.isReverse()) {
-                tokens.add("reverse");
-            }
-            if (attr.isHidden()) {
-                tokens.add("hidden");
-            }
-            if (attr.isStrikethrough()) {
-                tokens.add("strike");
-            }
-            if (attr.isOverline()) {
-                tokens.add("overline");
-            }
-            String link = attr.getHyperlink();
-            boolean hasLink = link != null && !link.isEmpty();
-            if (hasLink) {
-                tokens.add("link=\"" + link.replace("\\", "\\\\")
-                    .replace("\"", "\\\"") + "\"");
-            }
-            // A link token enables underlining, so restore the actual style last.
-            if (hasLink || attr.getUnderlineStyle()
-                    != CellAttributes.UNDERLINE_STYLE_NONE) {
-                String style = switch (attr.getUnderlineStyle()) {
-                case CellAttributes.UNDERLINE_STYLE_SINGLE -> "single";
-                case CellAttributes.UNDERLINE_STYLE_DOUBLE -> "double";
-                case CellAttributes.UNDERLINE_STYLE_CURLY -> "curly";
-                case CellAttributes.UNDERLINE_STYLE_DOTTED -> "dotted";
-                case CellAttributes.UNDERLINE_STYLE_DASHED -> "dashed";
-                default -> "none";
-                };
-                tokens.add("u=" + style);
-            }
-            if (!attr.isDefaultColor(true)) {
-                tokens.add("fg=" + markupColor(attr, true));
-            }
-            if (!attr.isDefaultColor(false)) {
-                tokens.add("bg=" + markupColor(attr, false));
-            }
+            tokens.addAll(styleTokens(attr));
             if (!tokens.isEmpty()) {
                 markup.append('[').append(String.join(" ", tokens)).append(']');
             }
-            markup.append(run.getText().replace("[", "[["));
+            if (run.isTable()) {
+                appendTable(markup, run.getTable());
+            } else {
+                markup.append(run.getText().replace("[", "[["));
+            }
             if (!tokens.isEmpty()) {
                 markup.append("[/]");
             }
@@ -258,6 +257,314 @@ public final class CasciianMarkupParser {
     // ------------------------------------------------------------------------
     // Private helpers --------------------------------------------------------
     // ------------------------------------------------------------------------
+
+    /**
+     * Append the rows of a table, one per line, as {@code [row]} and
+     * {@code [cell]} tags.
+     *
+     * @param markup the target
+     * @param table the table
+     */
+    private static void appendTable(final StringBuilder markup,
+        final RichText.Table table) {
+
+        List<List<RichText>> rows = table.getRows();
+        for (int r = 0; r < rows.size(); r++) {
+            if (r > 0) {
+                markup.append('\n');
+            }
+            markup.append("[row]");
+            for (RichText cell : rows.get(r)) {
+                markup.append("[cell]").append(toMarkup(cell)).append("[/]");
+            }
+            markup.append("[/]");
+        }
+    }
+
+    /**
+     * Quote a tag value, escaping backslashes and double quotes.
+     *
+     * @param value the value
+     * @return the quoted value
+     */
+    private static String quote(final String value) {
+        return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"")
+            + "\"";
+    }
+
+    /**
+     * Get the markup style tokens for the markup-supported attributes.
+     *
+     * @param attr the attributes
+     * @return the tokens, possibly empty
+     */
+    private static List<String> styleTokens(final CellAttributes attr) {
+        List<String> tokens = new ArrayList<>();
+        if (attr.isBold()) {
+            tokens.add("bold");
+        }
+        if (attr.isFaint()) {
+            tokens.add("faint");
+        }
+        if (attr.isItalic()) {
+            tokens.add("italic");
+        }
+        if (attr.isBlink()) {
+            tokens.add("blink");
+        }
+        if (attr.isReverse()) {
+            tokens.add("reverse");
+        }
+        if (attr.isHidden()) {
+            tokens.add("hidden");
+        }
+        if (attr.isStrikethrough()) {
+            tokens.add("strike");
+        }
+        if (attr.isOverline()) {
+            tokens.add("overline");
+        }
+        String link = attr.getHyperlink();
+        boolean hasLink = link != null && !link.isEmpty();
+        if (hasLink) {
+            tokens.add("link=" + quote(link));
+        }
+        // A link token enables underlining, so restore the actual style last.
+        if (hasLink || attr.getUnderlineStyle()
+                != CellAttributes.UNDERLINE_STYLE_NONE) {
+            String style = switch (attr.getUnderlineStyle()) {
+            case CellAttributes.UNDERLINE_STYLE_SINGLE -> "single";
+            case CellAttributes.UNDERLINE_STYLE_DOUBLE -> "double";
+            case CellAttributes.UNDERLINE_STYLE_CURLY -> "curly";
+            case CellAttributes.UNDERLINE_STYLE_DOTTED -> "dotted";
+            case CellAttributes.UNDERLINE_STYLE_DASHED -> "dashed";
+            default -> "none";
+            };
+            tokens.add("u=" + style);
+        }
+        if (!attr.isDefaultColor(true)) {
+            tokens.add("fg=" + markupColor(attr, true));
+        }
+        if (!attr.isDefaultColor(false)) {
+            tokens.add("bg=" + markupColor(attr, false));
+        }
+        return tokens;
+    }
+
+    /**
+     * Get the value of an {@code image=} token in a tag body.
+     *
+     * @param body the tag body
+     * @return the unquoted image path, or null if the tag is not an image
+     */
+    private static String imagePath(final String body) {
+        String path = null;
+        for (String token : tokenize(body)) {
+            int eq = token.indexOf('=');
+            if (eq >= 0 && token.substring(0, eq).equalsIgnoreCase("image")) {
+                path = unquote(token.substring(eq + 1));
+            }
+        }
+        return path;
+    }
+
+    /**
+     * Get the value of a {@code key=value} token in a tag body.
+     *
+     * @param body the tag body
+     * @param key the key
+     * @return the unquoted value, or null if absent
+     */
+    private static String tokenValue(final String body, final String key) {
+        String value = null;
+        for (String token : tokenize(body)) {
+            int eq = token.indexOf('=');
+            if (eq >= 0 && token.substring(0, eq).equalsIgnoreCase(key)) {
+                value = unquote(token.substring(eq + 1));
+            }
+        }
+        return value;
+    }
+
+    /**
+     * Whether a tag body contains a bare keyword token.
+     *
+     * @param body the tag body
+     * @param flag the keyword
+     * @return true if the keyword is present without a value
+     */
+    private static boolean hasFlag(final String body, final String flag) {
+        for (String token : tokenize(body)) {
+            if (token.equalsIgnoreCase(flag)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Read the literal alternative text of an image, up to and including
+     * its closing tag.
+     *
+     * @param s the source string
+     * @param start the index just after the image tag
+     * @param alt receives the alternative text (may be null)
+     * @return the index after the closing tag, or the string length
+     */
+    private static int readImageAlt(final String s, final int start,
+        final StringBuilder alt) {
+
+        int i = start;
+        while (i < s.length()) {
+            if (s.startsWith("[[", i)) {
+                if (alt != null) {
+                    alt.append('[');
+                }
+                i += 2;
+            } else if (s.charAt(i) == '[' && isClosingTag(s, i)) {
+                return findClose(s, i + 1) + 1;
+            } else {
+                if (alt != null) {
+                    alt.append(s.charAt(i));
+                }
+                i++;
+            }
+        }
+        return i;
+    }
+
+    /**
+     * Find the closing tag that ends a scope whose body starts at
+     * {@code start}, skipping nested scopes and image alternative text.
+     *
+     * @param s the source string
+     * @param start the index just after the opening tag
+     * @return the index of the {@code [} of the closing tag, or the string
+     * length when the scope is not closed
+     */
+    private static int findScopeEnd(final String s, final int start) {
+        int depth = 1;
+        int i = start;
+        while (i < s.length()) {
+            if (s.startsWith("[[", i)) {
+                i += 2;
+                continue;
+            }
+            if (s.charAt(i) != '[') {
+                i++;
+                continue;
+            }
+            int close = findClose(s, i + 1);
+            if (close < 0) {
+                break;
+            }
+            String body = s.substring(i + 1, close).trim();
+            if (body.startsWith("/")) {
+                depth--;
+                if (depth == 0) {
+                    return i;
+                }
+                i = close + 1;
+            } else if (imagePath(body) != null
+                && !hasFlag(body, "table")) {
+                i = readImageAlt(s, close + 1, null);
+            } else {
+                depth++;
+                i = close + 1;
+            }
+        }
+        return s.length();
+    }
+
+    /**
+     * Parse the body of a {@code [table]} tag.
+     *
+     * @param tag the table tag body (header and alignment tokens)
+     * @param body the markup between the table tag and its closing tag
+     * @param base the enclosing scope's attributes, inherited by cells
+     * @return the table
+     */
+    private static RichText.Table parseTable(final String tag,
+        final String body, final CellAttributes base) {
+
+        RichText.Table.Builder table = RichText.Table.builder();
+        Integer header = parseInt(String.valueOf(tokenValue(tag, "header")));
+        if (header != null) {
+            table.headerRows(header);
+        }
+        String align = tokenValue(tag, "align");
+        if (align != null) {
+            String[] names = align.split(",");
+            for (int c = 0; c < names.length; c++) {
+                table.alignment(c, alignment(names[c].trim()));
+            }
+        }
+
+        List<RichText> row = null;
+        CellAttributes rowAttr = base;
+        int i = 0;
+        while (i < body.length()) {
+            if (body.startsWith("[[", i)) {
+                i += 2;
+                continue;
+            }
+            if (body.charAt(i) != '[') {
+                i++;
+                continue;
+            }
+            int close = findClose(body, i + 1);
+            if (close < 0) {
+                break;
+            }
+            String tagBody = body.substring(i + 1, close).trim();
+            i = close + 1;
+            if (tagBody.startsWith("/")) {
+                if (row != null) {
+                    table.row(row);
+                    row = null;
+                }
+            } else if (hasFlag(tagBody, "cell")) {
+                if (row == null) {
+                    row = new ArrayList<>();
+                    rowAttr = base;
+                }
+                int end = findScopeEnd(body, i);
+                row.add(parse(body.substring(i, end),
+                    parseTag(tagBody, rowAttr)));
+                i = end < body.length() ? findClose(body, end + 1) + 1
+                    : body.length();
+            } else if (hasFlag(tagBody, "row")) {
+                if (row != null) {
+                    table.row(row);
+                }
+                row = new ArrayList<>();
+                rowAttr = parseTag(tagBody, base);
+            } else if (imagePath(tagBody) != null) {
+                i = readImageAlt(body, i, null);
+            }
+        }
+        if (row != null) {
+            table.row(row);
+        }
+        return table.build();
+    }
+
+    /**
+     * Map an alignment name to a table column alignment.
+     *
+     * @param name the name
+     * @return the alignment (LEFT for unknown names)
+     */
+    private static RichText.Table.Alignment alignment(final String name) {
+        switch (name.toLowerCase(Locale.ROOT)) {
+        case "center", "centre", "c":
+            return RichText.Table.Alignment.CENTER;
+        case "right", "r":
+            return RichText.Table.Alignment.RIGHT;
+        default:
+            return RichText.Table.Alignment.LEFT;
+        }
+    }
 
     /**
      * Format the active explicit color of a channel.
