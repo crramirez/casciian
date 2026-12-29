@@ -1995,20 +1995,8 @@ public class ExtendedGraphemeClusterUtils {
             return true;
         }
 
-        // GB3, GB4, and GB9c - Will not implement
-
-        if ((isEmoji(firstCh)
-                || isEmojiBMP(firstCh)
-                || isEmojiCombiner(secondCh))
-            && (isEmojiCombiner(secondCh) || isEmojiComponent(secondCh))
-            && !isRegionalIndicator(firstCh)
-        ) {
-            // GB11
-            // System.err.println("GB11 false");
-            return false;
-        }
-
-        // GB999 - all others break
+        // GB999: being an emoji component alone does not join a digit or
+        // the start of a flag to the preceding grapheme.
         return true;
     }
 

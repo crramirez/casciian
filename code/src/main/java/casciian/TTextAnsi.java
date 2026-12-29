@@ -35,6 +35,7 @@ import casciian.bits.CasciianMarkupParser;
 import casciian.bits.Cell;
 import casciian.bits.CellAttributes;
 import casciian.bits.ColorTheme;
+import casciian.bits.ComplexCell;
 import casciian.bits.ImageRGB;
 import casciian.bits.RichText;
 import casciian.bits.RichTextLayout;
@@ -47,7 +48,7 @@ import static casciian.TKeypress.*;
 /**
  * TTextAnsi displays text containing ANSI escape sequences (colors and
  * attributes) as a scrollable widget. It behaves like the {@code cat}
- * command: text is rendered character by character, honoring escape
+ * command: text is rendered by grapheme cluster, honoring escape
  * sequences for SGR (Select Graphic Rendition) styling, and wrapping at
  * the widget width.
  *
@@ -270,14 +271,15 @@ public class TTextAnsi extends TScrollable {
         boolean modal = (w != null) && w.isModal();
         boolean darkTheme = getTheme().isDarkTheme(modal);
 
-        // Replace default terminal colors with theme colors
+        // Apply theme colors to a copy, preserving the entire grapheme.
+        Cell themed = cell instanceof ComplexCell glyph
+            && glyph.getCodePointCount() > 1 ? new ComplexCell(cell) : new Cell(cell);
         if (cell.isDefaultColor(true)
                 && cell.isDefaultColor(false)) {
             CellAttributes base = cell.isBoldAsBright()
                 && defaultColor.getForeColorRGB() >= 0
                 ? defaultColorBright : defaultColor;
-            CellAttributes themed = new CellAttributes();
-            themed.setTo(base);
+            themed.setAttr(base);
             themed.setBold(cell.isBold());
             themed.setUnderlineStyle(cell.getUnderlineStyle());
             themed.setOverline(cell.isOverline());
@@ -288,14 +290,10 @@ public class TTextAnsi extends TScrollable {
             themed.setHidden(cell.isHidden());
             themed.setStrikethrough(cell.isStrikethrough());
             themed.setHyperlink(cell.getHyperlink());
-            applyBoldAsBright(themed, darkTheme, defaultColorBright);
-            putCharXY(col, topY, cell.getChar(), themed);
         } else if (cell.isDefaultColor(true)) {
             CellAttributes base = cell.isBoldAsBright()
                 && defaultColor.getForeColorRGB() >= 0
                 ? defaultColorBright : defaultColor;
-            CellAttributes themed = new CellAttributes();
-            themed.setTo(cell);
             if (base.getForeColorRGB() >= 0) {
                 themed.setForeColorRGB(
                     base.getForeColorRGB());
@@ -303,11 +301,7 @@ public class TTextAnsi extends TScrollable {
                 themed.setForeColor(base.getForeColor());
             }
             themed.setDefaultColor(true, false);
-            applyBoldAsBright(themed, darkTheme, defaultColorBright);
-            putCharXY(col, topY, cell.getChar(), themed);
         } else if (cell.isDefaultColor(false)) {
-            CellAttributes themed = new CellAttributes();
-            themed.setTo(cell);
             if (defaultColor.getBackColorRGB() >= 0) {
                 themed.setBackColorRGB(
                     defaultColor.getBackColorRGB());
@@ -315,14 +309,9 @@ public class TTextAnsi extends TScrollable {
                 themed.setBackColor(defaultColor.getBackColor());
             }
             themed.setDefaultColor(false, false);
-            applyBoldAsBright(themed, darkTheme, defaultColorBright);
-            putCharXY(col, topY, cell.getChar(), themed);
-        } else {
-            CellAttributes themed = new CellAttributes();
-            themed.setTo(cell);
-            applyBoldAsBright(themed, darkTheme, defaultColorBright);
-            putCharXY(col, topY, cell.getChar(), themed);
         }
+        applyBoldAsBright(themed, darkTheme, defaultColorBright);
+        putCharXY(col, topY, themed);
     }
 
     /**

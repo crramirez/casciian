@@ -15,12 +15,18 @@
  */
 package casciian;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.UnsupportedEncodingException;
+import java.nio.charset.StandardCharsets;
+
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 import casciian.bits.CellAttributes;
 import casciian.bits.Color;
 import casciian.bits.RichText;
+import casciian.backend.ECMA48Backend;
 import casciian.backend.HeadlessBackend;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -29,6 +35,38 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Tests for {@link TTextAnsi}.
  */
 class TTextAnsiTest {
+
+    @Test
+    void scrollingEmojiLineOverTableClearsRightBorder()
+            throws UnsupportedEncodingException {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        ECMA48Backend backend = new ECMA48Backend(null,
+            new ByteArrayInputStream(new byte[0]), output);
+        TApplication application = new TApplication(backend);
+        try {
+            TWindow window = new TWindow(application, "Scroll", 0, 0, 40, 10);
+            TTextAnsi widget = new TTextAnsi(window, "", 0, 0, 31, 2);
+            String emoji = "  Emoji: 😀 🚀 🧪 🖥️ 🌈";
+            widget.setMarkup(emoji + "\n[table fg=cyan][row][cell]"
+                + "ABCDEFGHIJKLMNOPQRSTUVWXYZ[/][/][/]");
+            widget.setVerticalValue(2);
+            widget.draw();
+            backend.flushScreen();
+            assertThat(backend.getScreen().getCharXY(29, 0).getChar())
+                .isEqualTo(0x2502);
+
+            output.reset();
+            widget.setVerticalValue(0);
+            widget.draw();
+            backend.flushScreen();
+            // The emoji line spans 23 columns, leaving seven to erase.
+            assertThat(output.toString(StandardCharsets.UTF_8))
+                .contains(emoji + " ".repeat(7));
+        } finally {
+            application.exit();
+            backend.shutdown();
+        }
+    }
 
     @Test
     void testOverlineSurvivesThemeSubstitutionAndAppending() {

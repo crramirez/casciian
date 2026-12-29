@@ -115,7 +115,7 @@ public final class RichTextLayout {
      * {@code cat} in a terminal of the specified width.
      *
      * <p>
-     * Run text is interpreted character by character, honoring newline (LF),
+     * Run text is interpreted by grapheme cluster, honoring newline (LF),
      * carriage return (CR), tab (HT), backspace (BS), wide (double-width)
      * characters, and delayed wrapping at the width boundary.
      * </p>
@@ -247,20 +247,15 @@ public final class RichTextLayout {
                 pendingTabBoundary = false;
                 continue;
             }
-            String runText = run.getText();
-            int i = 0;
-            while (i < runText.length()) {
-                int ch = runText.codePointAt(i);
-                int charCount = Character.charCount(ch);
+            for (ComplexCell glyph : StringUtils.toComplexCells(run.getText())) {
+                int ch = glyph.getChar();
                 if (skipImageNewline) {
                     if (ch == '\r') {
-                        i += charCount;
                         continue;
                     }
                     skipImageNewline = false;
                     if (ch == '\n') {
                         source++;
-                        i += charCount;
                         continue;
                     }
                 }
@@ -282,7 +277,7 @@ public final class RichTextLayout {
                     int previousCol = col;
                     int nextTab = ((col / 8) + 1) * 8;
                     while (col < nextTab && col < width) {
-                        putCell(currentLine, col, ' ', attr);
+                        putCell(currentLine, col, new Cell(' ', attr));
                         col++;
                     }
                     pendingTabBoundary = wordWrap && previousCol == width;
@@ -295,8 +290,10 @@ public final class RichTextLayout {
                     }
                     pendingTabBoundary = false;
                 } else if (ch >= 0x20) {
-                    // Printable character
-                    int charWidth = StringUtils.width(ch);
+                    int charWidth = glyph.getDisplayWidth();
+                    if (charWidth == 0) {
+                        continue;
+                    }
                     if (col > 0 && col + charWidth > width) {
                         // Delayed wrap: the previous character filled the
                         // line, so wrap now that another character arrives.
@@ -318,24 +315,21 @@ public final class RichTextLayout {
                         if (wordWrap && ch == ' ') {
                             // The space is the break itself: drop it.
                             pendingTabBoundary = false;
-                            i += charCount;
                             continue;
                         }
                     }
                     pendingTabBoundary = false;
-                    putCell(currentLine, col, ch, attr);
+                    glyph.setAttr(attr);
+                    putCell(currentLine, col, glyph);
                     col++;
                     if (charWidth == 2 && col < width) {
                         // Wide character takes two columns; put a padding
                         // space for the right half (unless it would overflow
                         // the configured width, e.g. width == 1).
-                        putCell(currentLine, col, ' ', attr);
+                        putCell(currentLine, col, new Cell(' ', attr));
                         col++;
                     }
                 }
-                // else: ignore other control characters
-
-                i += charCount;
             }
         }
 
@@ -658,7 +652,7 @@ public final class RichTextLayout {
             if (line.get(i).isImage() || line.get(i).getChar() != ' ') {
                 continue;
             }
-            if (i > 0 && StringUtils.width(line.get(i - 1).getChar()) == 2) {
+            if (i > 0 && line.get(i - 1).getDisplayWidth() == 2) {
                 continue;
             }
             return i;
@@ -671,17 +665,11 @@ public final class RichTextLayout {
      * the line if necessary.
      */
     private static void putCell(final List<Cell> line, final int col,
-            final int ch, final CellAttributes attr) {
-        // Extend line to reach the column
-        while (line.size() <= col) {
-            Cell pad = new Cell();
-            pad.setDefaultColor(true, true);
-            pad.setDefaultColor(false, true);
-            line.add(pad);
+            final Cell cell) {
+        if (col == line.size()) {
+            line.add(cell);
+        } else {
+            line.set(col, cell);
         }
-        Cell cell = new Cell();
-        cell.setTo(attr);
-        cell.setChar(ch);
-        line.set(col, cell);
     }
 }

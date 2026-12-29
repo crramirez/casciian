@@ -176,6 +176,30 @@ class RichTextTest {
     }
 
     @Test
+    void testWordWrapKeepsEmojiPaddingAndCombiningMarksWithTheirBase() {
+        RichText text = RichText.builder().append("a ⚙️e\u0301!").build();
+        List<RichTextLayout.Line> lines = RichTextLayout.layout(text, 5, true,
+            run -> null);
+
+        assertThat(lines).extracting(RichTextLayout.Line::getWidth)
+            .containsExactly(1, 4);
+        List<Cell> word = lines.get(1).getCells();
+        assertThat(word.get(0)).hasToString("⚙️");
+        assertThat(word.get(2)).hasToString("e\u0301");
+        assertThat(word.get(3).getChar()).isEqualTo('!');
+    }
+
+    @Test
+    void testEmojiBoundariesNextToTextAndNewlines() {
+        List<AnsiParser.Line> lines = AnsiParser.parse("👩‍💻1\n🇪🇸!", 3);
+        assertThat(lines).extracting(AnsiParser.Line::getWidth)
+            .containsExactly(3, 3);
+        assertThat(lines.get(0).getCells().get(0)).hasToString("👩‍💻");
+        assertThat(lines.get(0).getCells().get(2).getChar()).isEqualTo('1');
+        assertThat(lines.get(1).getCells().get(0)).hasToString("🇪🇸");
+    }
+
+    @Test
     void testLayoutWordWrapMovesWholeWords() {
         RichText text = RichText.builder()
             .append("hello ")
