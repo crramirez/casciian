@@ -275,7 +275,9 @@ public final class CasciianMarkupParser {
             if (run.isTable()) {
                 appendTable(markup, run.getTable());
             } else {
-                markup.append(escapeText(run.getText()));
+                markup.append(run.isImage()
+                    ? run.getText().replace("[", "[[")
+                    : escapeText(run.getText()));
             }
             if (!tokens.isEmpty()) {
                 markup.append("[/]");
