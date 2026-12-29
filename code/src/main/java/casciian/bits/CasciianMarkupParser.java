@@ -42,11 +42,15 @@ import java.util.Locale;
  * [fg=palette:214 bg=palette:17]256-color palette[/]
  * [u=curly]Curly underline[/]
  * [link="https://github.com/crramirez/casciian"]Casciian repository[/]
+ * <!-- comments are not rendered -->
  * </pre>
  *
  * <p>Tags nest, and the shorthand {@code [/]} closes the most recently opened
  * scope.  An explicit closing tag such as {@code [/bold]} is also accepted and
  * closes the most recently opened scope (the name is not validated).</p>
+ *
+ * <p>HTML comments, including multiline comments, are ignored. Escape a
+ * literal comment opener with a backslash.</p>
  *
  * <p>To write a literal {@code [}, double it: {@code [[} renders as
  * {@code [}.</p>
@@ -139,7 +143,32 @@ public final class CasciianMarkupParser {
         StringBuilder run = new StringBuilder();
         int i = 0;
         int len = markup.length();
+        boolean noMoreCommentTerminators = false;
         while (i < len) {
+            if (markup.charAt(i) == '\\') {
+                int slashEnd = i + 1;
+                while (slashEnd < len && markup.charAt(slashEnd) == '\\') {
+                    slashEnd++;
+                }
+                int slashCount = slashEnd - i;
+                if ((slashCount & 1) != 0
+                    && markup.startsWith("<!--", slashEnd)) {
+                    run.append("\\".repeat(slashCount / 2)).append("<!--");
+                    i = slashEnd + 4;
+                } else {
+                    run.append(markup, i, slashEnd);
+                    i = slashEnd;
+                }
+                continue;
+            }
+            if (!noMoreCommentTerminators && markup.startsWith("<!--", i)) {
+                int end = markup.indexOf("-->", i + 4);
+                if (end >= 0) {
+                    i = end + 3;
+                    continue;
+                }
+                noMoreCommentTerminators = true;
+            }
             char c = markup.charAt(i);
             if (c == '[') {
                 // Escaped literal "[["
@@ -193,8 +222,9 @@ public final class CasciianMarkupParser {
     /**
      * Serialize rich text as canonical markup accepted by {@link #parse(String)}.
      * Each styled run has an independent scope; default-styled text has no
-     * tags.  Literal opening brackets are doubled.  The original tag nesting,
-     * aliases, and spelling are not retained.
+     * tags. Literal opening brackets are doubled and literal comment openers
+     * are escaped with a backslash. The original tag nesting, aliases, and
+     * spelling are not retained.
      *
      * <p>Only markup-supported attributes are represented: bold, faint,
      * italic, blink, reverse, hidden, strikethrough, overline, underline style,
@@ -245,7 +275,9 @@ public final class CasciianMarkupParser {
             if (run.isTable()) {
                 appendTable(markup, run.getTable());
             } else {
-                markup.append(run.getText().replace("[", "[["));
+                markup.append(run.isImage()
+                    ? run.getText().replace("[", "[[")
+                    : escapeText(run.getText()));
             }
             if (!tokens.isEmpty()) {
                 markup.append("[/]");
@@ -290,6 +322,47 @@ public final class CasciianMarkupParser {
     private static String quote(final String value) {
         return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"")
             + "\"";
+    }
+
+    /**
+     * Escape literal text so it can be parsed as markup without loss.
+     *
+     * @param text the text to escape
+     * @return escaped text
+     */
+    private static String escapeText(final String text) {
+        StringBuilder escaped = new StringBuilder(text.length());
+        int i = 0;
+        while (i < text.length()) {
+            if (text.charAt(i) == '[') {
+                escaped.append("[[");
+                i++;
+            } else if (text.charAt(i) == '\\') {
+                int slashEnd = i + 1;
+                while (slashEnd < text.length()
+                    && text.charAt(slashEnd) == '\\') {
+                    slashEnd++;
+                }
+                if (text.startsWith("<!--", slashEnd)) {
+                    for (int j = i; j < slashEnd; j++) {
+                        escaped.append("\\\\");
+                    }
+                    escaped.append('\\');
+                    escaped.append("<!--");
+                    i = slashEnd + 4;
+                } else {
+                    escaped.append(text, i, slashEnd);
+                    i = slashEnd;
+                }
+            } else if (text.startsWith("<!--", i)) {
+                escaped.append("\\<!--");
+                i += 4;
+            } else {
+                escaped.append(text.charAt(i));
+                i++;
+            }
+        }
+        return escaped.toString();
     }
 
     /**
@@ -445,7 +518,30 @@ public final class CasciianMarkupParser {
     private static int findScopeEnd(final String s, final int start) {
         int depth = 1;
         int i = start;
+        boolean noMoreCommentTerminators = false;
         while (i < s.length()) {
+            if (s.charAt(i) == '\\') {
+                int slashEnd = i + 1;
+                while (slashEnd < s.length()
+                    && s.charAt(slashEnd) == '\\') {
+                    slashEnd++;
+                }
+                if (((slashEnd - i) & 1) != 0
+                    && s.startsWith("<!--", slashEnd)) {
+                    i = slashEnd + 4;
+                } else {
+                    i = slashEnd;
+                }
+                continue;
+            }
+            if (!noMoreCommentTerminators && s.startsWith("<!--", i)) {
+                int end = s.indexOf("-->", i + 4);
+                if (end >= 0) {
+                    i = end + 3;
+                    continue;
+                }
+                noMoreCommentTerminators = true;
+            }
             if (s.startsWith("[[", i)) {
                 i += 2;
                 continue;
@@ -503,7 +599,30 @@ public final class CasciianMarkupParser {
         List<RichText> row = null;
         CellAttributes rowAttr = base;
         int i = 0;
+        boolean noMoreCommentTerminators = false;
         while (i < body.length()) {
+            if (body.charAt(i) == '\\') {
+                int slashEnd = i + 1;
+                while (slashEnd < body.length()
+                    && body.charAt(slashEnd) == '\\') {
+                    slashEnd++;
+                }
+                if (((slashEnd - i) & 1) != 0
+                    && body.startsWith("<!--", slashEnd)) {
+                    i = slashEnd + 4;
+                } else {
+                    i = slashEnd;
+                }
+                continue;
+            }
+            if (!noMoreCommentTerminators && body.startsWith("<!--", i)) {
+                int end = body.indexOf("-->", i + 4);
+                if (end >= 0) {
+                    i = end + 3;
+                    continue;
+                }
+                noMoreCommentTerminators = true;
+            }
             if (body.startsWith("[[", i)) {
                 i += 2;
                 continue;
