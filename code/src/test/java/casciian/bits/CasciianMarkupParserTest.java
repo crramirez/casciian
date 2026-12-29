@@ -293,6 +293,23 @@ class CasciianMarkupParserTest {
         assertEquals("a[bold", text.getPlainText());
     }
 
+    @Test
+    void testCommentsAreIgnoredWithoutChangingStyleScopes() {
+        RichText text = CasciianMarkupParser.parse(
+            "[bold]before<!-- ignored\ncomment -->after[/] plain");
+
+        assertEquals("beforeafter plain", text.getPlainText());
+        assertTrue(text.getRuns().get(0).getAttributes().isBold());
+        assertFalse(text.getRuns().get(1).getAttributes().isBold());
+    }
+
+    @Test
+    void testUnterminatedCommentIsLiteral() {
+        RichText text = CasciianMarkupParser.parse("before <!--unfinished");
+
+        assertEquals("before <!--unfinished", text.getPlainText());
+    }
+
     // -----------------------------------------------------------------------
     // Serialization
     // -----------------------------------------------------------------------

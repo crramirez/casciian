@@ -304,6 +304,16 @@ class MarkdownDocumentParserTest {
     }
 
     @Test
+    void htmlCommentsAreNotRendered() {
+        RichText inline = parser.parse(
+            "before<!-- hidden inline comment -->after", null);
+        RichText block = parser.parse("<!-- hidden block comment -->", null);
+
+        assertThat(inline.getPlainText()).isEqualTo("beforeafter");
+        assertThat(block.getPlainText()).isEmpty();
+    }
+
+    @Test
     void htmlTagsHandleLongUnquotedAttributes() {
         String longAttribute = "x".repeat(100_000);
         RichText text = parser.parse(

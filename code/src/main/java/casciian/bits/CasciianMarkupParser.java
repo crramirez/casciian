@@ -42,11 +42,14 @@ import java.util.Locale;
  * [fg=palette:214 bg=palette:17]256-color palette[/]
  * [u=curly]Curly underline[/]
  * [link="https://github.com/crramirez/casciian"]Casciian repository[/]
+ * <!-- comments are not rendered -->
  * </pre>
  *
  * <p>Tags nest, and the shorthand {@code [/]} closes the most recently opened
  * scope.  An explicit closing tag such as {@code [/bold]} is also accepted and
  * closes the most recently opened scope (the name is not validated).</p>
+ *
+ * <p>HTML comments, including multiline comments, are ignored.</p>
  *
  * <p>To write a literal {@code [}, double it: {@code [[} renders as
  * {@code [}.</p>
@@ -140,6 +143,13 @@ public final class CasciianMarkupParser {
         int i = 0;
         int len = markup.length();
         while (i < len) {
+            if (markup.startsWith("<!--", i)) {
+                int end = markup.indexOf("-->", i + 4);
+                if (end >= 0) {
+                    i = end + 3;
+                    continue;
+                }
+            }
             char c = markup.charAt(i);
             if (c == '[') {
                 // Escaped literal "[["
