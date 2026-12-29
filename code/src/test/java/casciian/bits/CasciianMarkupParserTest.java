@@ -310,6 +310,21 @@ class CasciianMarkupParserTest {
         assertEquals("before <!--unfinished", text.getPlainText());
     }
 
+    @Test
+    void testToMarkupEscapesLiteralCommentOpeners() {
+        RichText text = RichText.builder().append("a<!-- literal -->b").build();
+
+        assertEquals("a\\<!-- literal -->b", CasciianMarkupParser.toMarkup(text));
+        assertMarkupRoundTrip(text);
+
+        assertMarkupRoundTrip(RichText.builder().append("\\<!--").build());
+        assertMarkupRoundTrip(RichText.builder().append("\\\\<!--").build());
+        RichText table = RichText.builder().table(RichText.Table.builder()
+            .row(RichText.builder().append("a<!-- literal -->b").build())
+            .build()).build();
+        assertMarkupRoundTrip(table);
+    }
+
     // -----------------------------------------------------------------------
     // Serialization
     // -----------------------------------------------------------------------
@@ -531,6 +546,20 @@ class CasciianMarkupParserTest {
             .extracting(row -> row.get(0).getPlainText())
             .containsExactly("a", "b");
         assertThat(text.getPlainText()).isEqualTo("a\nbafter");
+    }
+
+    @Test
+    void testCommentsAreIgnoredWhenParsingTableStructure() {
+        RichText text = CasciianMarkupParser.parse("[table]"
+            + "<!--[/][row][cell]hidden[/][/]-->"
+            + "[row][cell]visible[/][/][/]after");
+
+        assertThat(text.getRuns()).extracting(RichText.Run::isTable)
+            .containsExactly(true, false);
+        assertThat(text.getRuns().get(0).getTable().getRows())
+            .extracting(row -> row.get(0).getPlainText())
+            .containsExactly("visible");
+        assertThat(text.getPlainText()).isEqualTo("visibleafter");
     }
 
     @Test
