@@ -117,7 +117,8 @@ public final class RichTextLayout {
      * <p>
      * Run text is interpreted by grapheme cluster, honoring newline (LF),
      * carriage return (CR), tab (HT), backspace (BS), wide (double-width)
-     * characters, and delayed wrapping at the width boundary.
+     * characters, and delayed wrapping at the width boundary. A cluster
+     * spanning styled runs uses the attributes of its first codepoint.
      * </p>
      *
      * @param richText the styled text to lay out
@@ -184,7 +185,9 @@ public final class RichTextLayout {
         boolean skipImageNewline = false;
         boolean pendingTabBoundary = false;
 
-        for (RichText.Run run : richText.getRuns()) {
+        List<RichText.Run> runs = richText.getRuns();
+        for (int runIndex = 0; runIndex < runs.size(); runIndex++) {
+            RichText.Run run = runs.get(runIndex);
             CellAttributes attr = run.attributes();
             if (run.isImage()) {
                 if (!currentLine.isEmpty()) {
@@ -247,7 +250,10 @@ public final class RichTextLayout {
                 pendingTabBoundary = false;
                 continue;
             }
-            for (ComplexCell glyph : StringUtils.toComplexCells(run.getText())) {
+            TextClusters clusters = new TextClusters(runs, runIndex);
+            while (clusters.hasNext()) {
+                Cell glyph = clusters.next();
+                attr = glyph;
                 int ch = glyph.getChar();
                 if (skipImageNewline) {
                     if (ch == '\r') {
@@ -277,6 +283,7 @@ public final class RichTextLayout {
                     int previousCol = col;
                     int nextTab = ((col / 8) + 1) * 8;
                     while (col < nextTab && col < width) {
+                        clearOverlaps(currentLine, col, 1);
                         putCell(currentLine, col, new Cell(' ', attr));
                         col++;
                     }
@@ -289,7 +296,7 @@ public final class RichTextLayout {
                         col--;
                     }
                     pendingTabBoundary = false;
-                } else if (ch >= 0x20) {
+                } else if (!ExtendedGraphemeClusterUtils.isControl(ch)) {
                     int charWidth = glyph.getDisplayWidth();
                     if (charWidth == 0) {
                         continue;
@@ -319,7 +326,8 @@ public final class RichTextLayout {
                         }
                     }
                     pendingTabBoundary = false;
-                    glyph.setAttr(attr);
+                    clearOverlaps(currentLine, col,
+                        charWidth == 2 && col + 1 < width ? 2 : 1);
                     putCell(currentLine, col, glyph);
                     col++;
                     if (charWidth == 2 && col < width) {
@@ -331,6 +339,7 @@ public final class RichTextLayout {
                     }
                 }
             }
+            runIndex = clusters.runIndex - 1;
         }
 
         // Add the last line if it still has buffered content, or if the
@@ -670,6 +679,88 @@ public final class RichTextLayout {
             line.add(cell);
         } else {
             line.set(col, cell);
+        }
+    }
+
+    private static void clearOverlaps(final List<Cell> line, final int col,
+            final int width) {
+        int start = Math.max(0, col - 1);
+        int end = Math.min(line.size(), col + width);
+        for (int i = start; i < end; i++) {
+            if (line.get(i).getDisplayWidth() == 2
+                    && i + 1 >= col) {
+                Cell old = line.get(i);
+                line.set(i, new Cell(' ', old));
+                if (i + 1 < line.size()) {
+                    line.set(i + 1, new Cell(' ', old));
+                }
+            }
+        }
+    }
+
+    /**
+     * Streams adjacent text runs, retaining the first codepoint's attributes.
+     */
+    private static final class TextClusters {
+        private final List<RichText.Run> runs;
+        private int runIndex;
+        private int offset;
+
+        TextClusters(final List<RichText.Run> runs, final int runIndex) {
+            this.runs = runs;
+            this.runIndex = runIndex;
+        }
+
+        boolean hasNext() {
+            while (runIndex < runs.size()) {
+                RichText.Run run = runs.get(runIndex);
+                if (run.isImage() || run.isTable()) {
+                    return false;
+                }
+                if (offset < run.getText().length()) {
+                    return true;
+                }
+                runIndex++;
+                offset = 0;
+            }
+            return false;
+        }
+
+        Cell next() {
+            RichText.Run run = runs.get(runIndex);
+            CellAttributes attr = run.attributes();
+            int first = run.getText().codePointAt(offset);
+            offset += Character.charCount(first);
+            int previous = first;
+            int riCount = ExtendedGraphemeClusterUtils.isRegionalIndicator(first)
+                ? 1 : 0;
+            StringBuilder cluster = null;
+            while (hasNext()) {
+                String text = runs.get(runIndex).getText();
+                int ch = text.codePointAt(offset);
+                boolean riPair =
+                    ExtendedGraphemeClusterUtils.isRegionalIndicator(previous)
+                    && ExtendedGraphemeClusterUtils.isRegionalIndicator(ch);
+                boolean breaks = previous < 0x80 && ch < 0x80 ? true
+                    : riPair ? riCount % 2 == 0
+                    : ExtendedGraphemeClusterUtils.shouldBreak(previous, ch);
+                if (breaks) {
+                    break;
+                }
+                if (cluster == null) {
+                    cluster = new StringBuilder().appendCodePoint(first);
+                }
+                cluster.appendCodePoint(ch);
+                offset += Character.charCount(ch);
+                if (riPair) {
+                    riCount++;
+                } else if (!ExtendedGraphemeClusterUtils.isRegionalIndicator(ch)) {
+                    riCount = 0;
+                }
+                previous = ch;
+            }
+            return cluster == null ? new Cell(first, attr)
+                : new ComplexCell(cluster.codePoints().toArray(), attr);
         }
     }
 }

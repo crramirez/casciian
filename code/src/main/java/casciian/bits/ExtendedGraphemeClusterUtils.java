@@ -1941,6 +1941,12 @@ public class ExtendedGraphemeClusterUtils {
             + (char) secondCh);
          */
 
+        if (isControl(firstCh) || isCR(firstCh) || isLF(firstCh)
+            || isControl(secondCh) || isCR(secondCh) || isLF(secondCh)
+        ) {
+            return true;
+        }
+
         if (isL(firstCh)
             && (isL(secondCh) || isV(secondCh) || isLV(secondCh) || isLVT(secondCh))
         ) {

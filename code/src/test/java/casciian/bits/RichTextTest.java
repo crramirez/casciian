@@ -200,6 +200,95 @@ class RichTextTest {
     }
 
     @Test
+    void testControlCharactersBreakClustersAndCannotBeEmbeddedInCells() {
+        RichText text = RichText.builder()
+            .append("\u0600\u001b[2J\u0600\nX\r\nY\u007f\u0301!")
+            .build();
+        List<RichTextLayout.Line> lines = RichTextLayout.layout(text, 80);
+
+        assertThat(lines).hasSize(3);
+        assertThat(lines.get(0).getCells())
+            .allSatisfy(cell -> assertThat(cell.toString()).doesNotContain("\u001b"))
+            .extracting(Cell::getChar).contains((int) '[');
+        assertThat(cellsToString(lines.get(1))).isEqualTo("X");
+        assertThat(cellsToString(lines.get(2))).isEqualTo("Y!");
+        assertThat(StringUtils.toComplexCells("\u0600\u001b\n"))
+            .extracting(ComplexCell::toString)
+            .containsExactly("\u0600", "\u001b", "\n");
+    }
+
+    @Test
+    void testClustersSpanStyledRunsUsingFirstCodepointAttributes() {
+        List<Cell> cells = AnsiParser.parse("e\033[31m\u0301!\033[0m👩"
+            + "\033[31m‍💻\033[0m🇪\033[31m🇸?", 80)
+            .get(0).getCells();
+
+        assertThat(cells.get(0)).hasToString("e\u0301");
+        assertThat(cells.get(0).isDefaultColor(true)).isTrue();
+        assertThat(cells.get(1).getForeColor()).isEqualTo(Color.RED);
+        assertThat(cells.get(2)).hasToString("👩‍💻");
+        assertThat(cells.get(2).isDefaultColor(true)).isTrue();
+        assertThat(cells.get(4)).hasToString("🇪🇸");
+        assertThat(cells.get(4).isDefaultColor(true)).isTrue();
+        assertThat(cells.get(6).getForeColor()).isEqualTo(Color.RED);
+    }
+
+    @Test
+    void testClustersStopAtImageBlocks() {
+        RichText text = RichText.builder().append("e")
+            .image("path", "image").append("\u0301!").build();
+        List<RichTextLayout.Line> lines = RichTextLayout.layout(text, 80);
+
+        assertThat(lines).extracting(RichTextTest::cellsToString)
+            .containsExactly("e", "image", "!");
+    }
+
+    @Test
+    void testConsumedStyledRunsAreNotReplayedAfterIgnoredCharacters() {
+        CellAttributes bold = CellAttributes.builder().bold(true).build();
+        RichText text = RichText.builder().append("a")
+            .append("\u0001\u0301", bold).build();
+        assertThat(RichTextLayout.layout(text, 80))
+            .extracting(RichTextTest::cellsToString).containsExactly("a");
+
+        RichText withImage = RichText.builder().image("path", "image")
+            .append("\n", bold).append("z").build();
+        assertThat(RichTextLayout.layout(withImage, 80))
+            .extracting(RichTextTest::cellsToString)
+            .containsExactly("image", "z");
+    }
+
+    @Test
+    void testOverwritingWideGlyphsAndPadding() {
+        assertThat(AnsiParser.parse("⚙️\b!", 80).get(0).getCells())
+            .extracting(Cell::getChar).containsExactly((int) ' ', (int) '!');
+        assertThat(AnsiParser.parse("⚙️\r!", 80).get(0).getCells())
+            .extracting(Cell::getChar).containsExactly((int) '!', (int) ' ');
+        assertThat(AnsiParser.parse("a⚙️\b\t!", 80).get(0).getCells())
+            .extracting(Cell::getChar)
+            .containsExactly((int) 'a', 32, 32, 32, 32, 32, 32, 32, (int) '!');
+        assertThat(AnsiParser.parse("a⚙️\r😀", 80).get(0).getCells())
+            .extracting(Cell::getChar).containsExactly(0x1F600, 32, 32);
+    }
+
+    @Test
+    void testSingleCodepointCellsKeepOrdinaryCellEquality() {
+        Cell parsed = AnsiParser.parse("A", 80).get(0).getCells().get(0);
+        Cell expected = new Cell('A', parsed);
+        assertThat(parsed).isEqualTo(expected);
+        assertThat(expected).isEqualTo(parsed);
+        assertThat(parsed.hashCode()).isEqualTo(expected.hashCode());
+    }
+
+    @Test
+    void testManyCarriageReturnUpdatesKeepLastValue() {
+        RichText text = RichText.builder().append("progress\r".repeat(100_000)
+            + "done    ").build();
+        assertThat(RichTextLayout.layout(text, 80))
+            .extracting(RichTextTest::cellsToString).containsExactly("done    ");
+    }
+
+    @Test
     void testLayoutWordWrapMovesWholeWords() {
         RichText text = RichText.builder()
             .append("hello ")
