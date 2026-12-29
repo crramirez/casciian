@@ -141,8 +141,8 @@ public class DemoAnsiMarkupWindow extends TWindow {
             : lastMarkup.substring(0, notes + 1) + TABLE_DEMO
                 + lastMarkup.substring(notes + 1);
 
-        splitPane = new TSplitPane(this, 0, 0, getWidth() - 2,
-            getHeight() - 2, true);
+        splitPane = new TSplitPane(this, 0, 0, getWidth() - 1,
+            getHeight() - 1, true);
         // Children are created on the window and then moved into the split
         // pane, which requires its left/right links to be set first.
         editorPane = new MarkupEditorPane(this, lastMarkup);
@@ -168,8 +168,8 @@ public class DemoAnsiMarkupWindow extends TWindow {
     public void onResize(final TResizeEvent event) {
         if (event.getType() == TResizeEvent.Type.WIDGET) {
             splitPane.onResize(new TResizeEvent(event.getBackend(),
-                TResizeEvent.Type.WIDGET, event.getWidth() - 2,
-                event.getHeight() - 2));
+                TResizeEvent.Type.WIDGET, event.getWidth() - 1,
+                event.getHeight() - 1));
             return;
         }
 

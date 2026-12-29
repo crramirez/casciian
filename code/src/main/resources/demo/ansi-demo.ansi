@@ -29,7 +29,6 @@ Overline (host terminal support required):
   [53;4mOverline + underline[0m
   [53;4;9mOverline + underline + strikethrough[0m
   [53mContinuous    overline    across    spaces     [0m
-  [53mUnicode: λ x̄ ∑   Double-width: 界 日本語[0m
   [53;7;31mReverse red[0m  [53;32mGreen[0m  [53;36mCyan[0m
   Compact table (separators share their text row):
   Item          Quantity
@@ -159,11 +158,9 @@ Character width and Unicode samples:
   Latin: áéíóú ñ ç å ø ß
   CJK: 日本語 中文 한국어
   Emoji: 😀 🚀 🧪 🖥️ 🌈
-  EGC: 👨‍👩‍👧‍👦 👩🏽‍💻 🏳️‍🌈 🇪🇸 1️⃣ é
 
 Notes:
   - OSC 8 hyperlinks require terminal support.
   - Blink, conceal, framed, encircled, underline variants and underline color are not universally supported.
   - Truecolor may be quantized by terminals limited to 256 colors.
-  - Use: cat terminal-hyperlinks-and-styles.ansi
 
